@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package dnsmgr.config.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+// Конфигурация dnsmgrd. Загружается из YAML (YAML → JSON → protojson),
+// незаданные поля заполняются дефолтами, затем конфиг проверяется
+// protovalidate. Правила ниже относятся к конфигу после применения дефолтов.
+message Config {
+  // Идентификатор узла, записывается в состояние. По умолчанию — hostname.
+  string node_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+  }];
+  // Максимальное число DNS-серверов в desired. По умолчанию 3.
+  // Больше трёх не допускается: glibc использует только первые три (MAXNS).
+  uint32 max_servers = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 3
+  }];
+  // Путь к управляемому resolv.conf. По умолчанию /etc/resolv.conf.
+  string resolv_conf_path = 3 [(buf.validate.field).string.min_len = 1];
+  // Способ записи resolv.conf: auto — rename, при EBUSY/EXDEV (bind mount)
+  // запись на месте; rename — только rename; inplace — всегда на месте.
+  // По умолчанию auto.
+  string apply_mode = 4 [(buf.validate.field).string = {
+    in: [
+      "auto",
+      "rename",
+      "inplace"
+    ]
+  }];
+  // Импортировать nameserver'ы из resolv.conf при первом запуске
+  // (нет ни одной валидной копии состояния). По умолчанию false.
+  bool bootstrap_from_resolv_conf = 5;
+  // Каталог основной копии состояния (системный диск).
+  // По умолчанию /var/lib/dnsmgr.
+  string state_dir = 6 [(buf.validate.field).string.min_len = 1];
+  // Резервная копия состояния.
+  Backup backup = 7 [(buf.validate.field).required = true];
+  // Политика при расхождении resolv.conf с desired: report — только
+  // показывать; enforce — возвращать desired с экспоненциальным backoff.
+  // По умолчанию report.
+  string drift_policy = 8 [(buf.validate.field).string = {
+    in: [
+      "report",
+      "enforce"
+    ]
+  }];
+  // Пауза после последнего события файловой системы перед чтением
+  // resolv.conf. По умолчанию 0.2s.
+  google.protobuf.Duration debounce = 9 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 10}
+  }];
+  // Период полного перечитывания resolv.conf и проверки резервного диска.
+  // По умолчанию 30s.
+  google.protobuf.Duration rescan_interval = 10 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 3600}
+  }];
+  // Слушатели gRPC.
+  Listen listen = 11 [(buf.validate.field).required = true];
+  // Логирование.
+  Log log = 12 [(buf.validate.field).required = true];
+}
+
+// Резервная копия состояния на отдельном диске.
+message Backup {
+  // Каталог, куда смонтирован резервный диск. Обязателен, дефолта нет.
+  // Сам каталог сервис не создаёт; копия лежит в <dir>/dnsmgr/.
+  string dir = 1 [(buf.validate.field).string.min_len = 1];
+  // Отклонять запись, если резервная копия недоступна. По умолчанию true.
+  optional bool required = 2;
+  // Считать резервную копию доступной, только если dir — точка
+  // монтирования (st_dev отличается от родителя). По умолчанию true.
+  optional bool require_mountpoint = 3;
+}
+
+// Слушатели gRPC.
+message Listen {
+  // Путь к unix socket. По умолчанию /run/dnsmgr/grpc.sock.
+  string unix_socket = 1 [(buf.validate.field).string.min_len = 1];
+  // Права на unix socket, восьмеричная строка. По умолчанию "0600".
+  string unix_socket_mode = 2 [(buf.validate.field).string.pattern = "^0?[0-7]{3}$"];
+  // Адрес TCP-слушателя host:port; пусто — выключен. TLS не поддерживается.
+  string tcp_address = 3 [(buf.validate.field) = {
+    string: {host_and_port: true}
+    ignore: IGNORE_IF_ZERO_VALUE
+  }];
+  // Включить gRPC reflection. По умолчанию false.
+  bool reflection = 4;
+}
+
+// Логирование (log/slog).
+message Log {
+  // Уровень: debug, info, warn, error. По умолчанию info.
+  string level = 1 [(buf.validate.field).string = {
+    in: [
+      "debug",
+      "info",
+      "warn",
+      "error"
+    ]
+  }];
+  // Формат: text или json. По умолчанию text.
+  string format = 2 [(buf.validate.field).string = {
+    in: [
+      "text",
+      "json"
+    ]
+  }];
+}
