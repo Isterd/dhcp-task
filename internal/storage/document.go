@@ -30,6 +30,9 @@ var (
 	errBadChecksum   = errors.New("checksum mismatch")
 	errTrailingData  = errors.New("trailing data after the document")
 	errInvalidServer = errors.New("invalid server address")
+	// errRead: the bytes could not be read at all; that says nothing about
+	// whether the copy is valid.
+	errRead = errors.New("read state document")
 )
 
 // document is the JSON state file, fs-durability §3. Field order is the
@@ -75,7 +78,7 @@ func encode(s dns.State) ([]byte, error) {
 func decode(r io.Reader) (dns.State, error) {
 	raw, err := io.ReadAll(io.LimitReader(r, maxDocumentSize+1))
 	if err != nil {
-		return dns.State{}, fmt.Errorf("read state document: %w", err)
+		return dns.State{}, fmt.Errorf("%w: %w", errRead, err)
 	}
 	if len(raw) > maxDocumentSize {
 		return dns.State{}, errTooLarge
@@ -87,7 +90,8 @@ func decode(r io.Reader) (dns.State, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return dns.State{}, fmt.Errorf("parse state document: %w", err)
 	}
-	if dec.More() {
+	// More() would accept a stray "}" or "]"; only whitespace may follow.
+	if err := dec.Decode(&json.RawMessage{}); !errors.Is(err, io.EOF) {
 		return dns.State{}, errTrailingData
 	}
 

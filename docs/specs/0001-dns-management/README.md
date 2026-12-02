@@ -92,9 +92,10 @@
 - Критерии приёмки:
   - каждый случай `fs-durability` §7 (обрыв на любом шаге, устаревшая/битая/отсутствующая копия, одинаковый `generation` с разным содержимым, новая `schema_version`, неизвестное поле, слишком большой файл);
   - после потери primary (каталог пуст) старт восстанавливает desired из backup и переписывает primary;
-  - `generation` на диске не уменьшается ни в одном сценарии, включая запись после компенсации;
+  - `generation` на диске не уменьшается ни в одном сценарии, включая запись после компенсации и backup, смонтированный после старта;
+  - нечитаемая копия (`EIO`, `EACCES`) и копия новой `schema_version` не переписываются; если валидной копии нет, старт отклоняется;
   - после любого пути ошибки не остаётся `*.tmp`.
-- Проверка: `internal/fsutil/atomicwrite` `TestWrite_*`; `internal/storage` `TestStore_Load_*`, `TestStore_Save_*`, `TestStore_Save_afterCompensation` (backup упал, затем успешная запись → `N+3` в обеих копиях).
+- Проверка: `internal/fsutil/atomicwrite` `TestWriter_*`; `internal/storage` `TestStore_Load/*`, `TestStore_Load_crash/*`, `TestStore_Load_refuses/*`, `TestStore_Save_backupAhead`, `TestStore_Save_*`, `TestStore_Save_afterCompensation` (backup упал, затем успешная запись → `N+3` в обеих копиях).
 
 ### REQ-6. Недоступный backup
 Backup недоступен, если `backup.dir` не существует, не каталог, не доступен на запись (проба `CreateTemp` + удаление) или (при `require_mountpoint: true`) не является точкой монтирования.
@@ -255,7 +256,7 @@ enum SyncStatus {
 3. `resolvfile.Read`: симлинк → `RESOLV_CONF_UNMANAGED`. Отпечаток ≠ `ourHash` и ≠ `seenHash` → сначала фиксируем внешнее изменение (как в `Observe`).
 4. `Store.BackupAvailable`: недоступен и `required` → `BACKUP_UNAVAILABLE`.
 5. С этого шага контекст — `context.WithoutCancel(ctx)`: протокол доводится до конца.
-6. `Store.Save(state{generation+1})`: primary → backup; при ошибке backup — компенсация внутри store, `Save` возвращает фактически записанный `State` (прежние серверы, `generation + 2`) и `ErrBackupUnavailable`; при ошибке компенсации — `ErrStateCorrupted`, `corrupted = true`. Ошибка primary → in-memory не меняется.
+6. `Store.Save(state{generation+1})`: primary → backup; при ошибке backup — компенсация внутри store, `Save` возвращает фактически записанный `State` (прежние серверы, `generation + 2`) и `ErrBackupUnavailable`; то же при primary, переименованном без `fsync` каталога (`ErrNotDurable`); при ошибке компенсации или backup с бо́льшим `generation` / новой схемой — `ErrStateCorrupted`, `corrupted = true`. Ошибка primary до rename → `Save` возвращает прежний `State`. Сервис всегда берёт возвращённый `State`, кроме `ErrStateCorrupted`.
 7. In-memory `State` = то, что фактически записано (новое или компенсированное).
 8. Только при успехе шага 6: `resolvfile.Read` ещё раз (под мьютексом; если отпечаток изменился с шага 3 — фиксируем внешнее изменение), `Parse(содержимое).WithNameservers(desired).Render()` → `resolvfile.Apply`. Ошибка → `applyPending = true`, клиенту `Internal` + `APPLY_FAILED` с `generation` в `ErrorInfo.metadata`.
 9. `ourHash = seenHash = sha256(записанных байт)`, `applyPending = false`.
@@ -380,7 +381,11 @@ log:
 | backup устарел / битый / отсутствует | восстановление из primary, битый → `.corrupt-<ts>` | 5 | `TestStore_Load/*` |
 | обе копии битые | пустой desired, `generation = 0`, `Warn` | 5, 11 | `TestStore_Load/both_invalid` |
 | одинаковый `generation`, разное содержимое | `Error` в лог, остаётся primary | 5 | `TestStore_Load/equal_generation_conflict` |
-| новая `schema_version` / неизвестное поле / > 1 MiB | копия невалидна | 5 | `TestStore_Load/*` |
+| неизвестное поле / > 1 MiB | копия невалидна | 5 | `TestStore_Load/*` |
+| новая `schema_version` (откат бинарника) | старт отклоняется, копия не трогается | 5 | `TestStore_Load_refuses/newer_schema_*`, `TestStore_Save_backupNewerSchema` |
+| копия не читается (`EIO`, `EACCES`) | пропускается, не переименовывается и не переписывается; нет валидной копии → старт отклоняется | 5 | `TestStore_Load_unreadableCopy`, `TestStore_Load_refuses/*`, `TestStore_Save_backupUnreadable` |
+| backup смонтирован после старта и новее загруженного | запись и выравнивание → `STATE_CORRUPTED` (`Error` в лог), backup не трогается; рестарт загружает backup | 5, 6 | `TestStore_Save_backupAhead` |
+| primary переименован, `fsync` каталога упал | компенсация, как при падении backup | 5 | `TestStore_Save_primaryNotDurable`, `TestStore_Load_crash/primary_renamed_dir_sync_lost` |
 | остался `*.tmp` (state или resolv.conf) | удаляется на старте | 5, 10 | `TestStore_Load/leftover_tmp`, `TestApply_noTmpLeft` |
 | `backup.dir` отсутствует / не точка монтирования / read-only | `BACKUP_UNAVAILABLE` до записи, health `NOT_SERVING` | 6 | `TestStore_Available/*`, `TestService_Add_backupUnavailable` |
 | backup упал после primary (в т.ч. `ENOSPC`) | компенсация, `generation + 2` и в памяти, `BACKUP_UNAVAILABLE` | 5, 6 | `TestStore_Save_backupFails`, `TestStore_Save_afterCompensation` |
@@ -485,6 +490,17 @@ log:
 | 2026-12-02 | `DnsServer.address` валидируется встроенным `string.ip` без CEL | Проверено на protovalidate-go v1.4.1: `fe80::1%eth0` принимается, `foo` и пустая строка отклоняются (T-1) |
 | 2026-12-02 | `ErrorReason` без префикса `ERROR_REASON_` у значений (кроме нулевого), `buf:lint:ignore ENUM_VALUE_PREFIX` | Имена значений заданы промптом и идут в `ErrorInfo.reason` (AIP-193) |
 | 2026-12-02 | Категория `buf lint` — `STANDARD` | В buf v2 так называется бывший `DEFAULT` |
+| 2026-12-02 | Новая `schema_version` → отказ старта, а не «копия невалидна» | Откат бинарника — не порча; старт с пустым desired стёр бы настройки следующей записью (`fs-durability` §3) |
+| 2026-12-02 | Нечитаемая копия не переписывается; нет валидной копии и есть нечитаемая → отказ старта | `EIO`/`EACCES` не доказывает порчу; иначе запись `generation 1` затёрла бы уцелевшие настройки |
+| 2026-12-02 | Backup читается на старте, если файл открывается, даже без права записи; выравнивается — только если доступен на запись | REQ-5 «на старте читаются обе»; read-only backup — всё ещё источник для восстановления |
+| 2026-12-02 | Перед каждой записью и выравниванием store читает backup; `generation` backup > загруженного → `ErrStateCorrupted` (защёлка), рестарт загружает backup | Старт с пустым системным диском и поздно смонтированным backup иначе затёр бы backup меньшим `generation`; автоматическая подмена desired на лету сложнее и не нужна для редкого сценария |
+| 2026-12-02 | Primary переименован без `fsync` каталога (`atomicwrite.ErrNotDurable`) → компенсирующая запись | После рестарта отклонённое клиенту изменение иначе вернулось бы |
+| 2026-12-02 | `atomicwrite.Replace` отказывает, если цель — не обычный файл (`ErrNotRegular`) | `Lstat` симлинка даёт `0777`: гонка с появлением симлинка превращала `resolv.conf` в world-writable файл |
+| 2026-12-02 | При равном `generation` и разном содержимом backup тоже уходит в `.corrupt-<ts>` перед перезаписью; имена `.corrupt-<ts>` не перезаписываются (суффикс `-N`) | `fs-durability` §4: невалидную копию никогда не удаляем |
+| 2026-12-02 | `node_id` из конфига пишется в каждую копию; `max_len` 64 (`HOST_NAME_MAX`) | Дефолт — hostname; база для кластерной стадии |
+| 2026-12-02 | `max_servers` — `optional uint32` | Явный `0` иначе неотличим от «не задан» и молча стал бы `3` |
+| 2026-12-02 | `debounce` ∈ (0, 10 с], `rescan_interval` ∈ [1 с, 1 ч] | Защита от опечаток в конфиге; спека диапазоны не задавала |
+| 2026-12-02 | Новый файл при записи на месте получает ровно `perm` (явный `chmod`) и `fsync` каталога | `OpenFile` применяет umask: при `UMask=0077` `resolv.conf` стал бы `0600` |
 
 ## Закрытые вопросы
 

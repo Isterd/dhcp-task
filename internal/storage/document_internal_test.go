@@ -40,7 +40,7 @@ func TestDocument_roundTrip(t *testing.T) {
 	assert.Contains(t, string(data), `"checksum": "sha256:`)
 }
 
-// REQ-6: every kind of damaged document is rejected with a reason.
+// REQ-5: every kind of damaged document is rejected with a reason.
 func TestDocument_decodeRejects(t *testing.T) {
 	t.Parallel()
 	valid, err := encode(sampleState())
@@ -59,6 +59,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 		{name: "newer_schema", data: schema("2"), want: errNewerSchema},
 		{name: "zero_schema", data: schema("0"), want: errBadSchema},
 		{name: "trailing", data: doc + "{}", want: errTrailingData},
+		{name: "trailing_brace", data: doc + "}", want: errTrailingData},
 		{name: "too_large", data: doc + strings.Repeat(" ", maxDocumentSize), want: errTooLarge},
 	}
 	for _, tt := range tests {
@@ -83,7 +84,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 	}
 }
 
-// REQ-6: a document whose server list was tampered with consistently (valid
+// REQ-5: a document whose server list was tampered with consistently (valid
 // checksum) but holds a non-address is still rejected.
 func TestDocument_invalidServer(t *testing.T) {
 	t.Parallel()
@@ -98,7 +99,7 @@ func TestDocument_invalidServer(t *testing.T) {
 	require.ErrorIs(t, err, errInvalidServer)
 }
 
-// REQ-6: decode never panics and accepts only what it can re-encode.
+// REQ-5: decode never panics and accepts only what it can re-encode.
 func FuzzDecode(f *testing.F) {
 	valid, err := encode(sampleState())
 	require.NoError(f, err)
