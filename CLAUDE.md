@@ -1,0 +1,113 @@
+# dnsmgr
+
+Service that manages the DNS servers (the `nameserver` entries of `/etc/resolv.conf`) on a storage-system controller.
+
+- Server: `dnsmgrd` — gRPC over a unix socket, optionally TCP.
+- CLI: `dnsctl` — a separate utility in `client/`.
+- Operations: list, add, remove.
+
+The behaviour is defined by the spec — **source of truth**, requirements numbered `REQ-N`:
+`docs/specs/0001-dns-management/README.md` (created in stage 1).
+The original task and the stage prompts are in `docs/prompts/`.
+
+## Invariants — never break these
+
+- **Two states:**
+  - `desired` — our store, the source of truth;
+  - `applied` — what `resolv.conf` actually contains.
+  
+  Never conflate them.
+- **GET never lies.** `ListServers` re-reads `resolv.conf` on every call and returns desired + applied + sync status.
+- **External change** = the file content hash differs from the hash of our last write. A DHCP client may rewrite the file at any time.
+- **Survive loss of the system disk.** Every committed change is written to the primary **and** the backup copy before the client gets OK. The protocol is in the `fs-durability` skill.
+- **Persist first, then apply** to `resolv.conf`.
+- **No real system paths in tests or local runs.** Paths always come from config. Tests use `t.TempDir()`; `make run-local` uses `./.local/`.
+
+## Layout
+
+```
+cmd/dnsmgrd/            server: main, wiring (app.go — the only place deps are assembled), config
+client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclient (typed gRPC client)
+api/proto/              buf v2 module: dnsmgr/v1/*.proto, config proto; go:generate in generate.go
+gen/proto/              generated code — committed, never edited by hand
+internal/dns/           domain: Server, State, errors, Service (List/Add/Remove)
+internal/resolvconf/    pure lossless parser/renderer
+internal/fsutil/atomicwrite/  atomic replace + in-place fallback
+internal/storage/       state store: primary + backup, checksum, generation, recovery
+internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+ watchertest helper)
+internal/reconciler/    external-change detection, drift policy report|enforce, backoff
+internal/handlers/grpc/ transport + the single domain→gRPC error mapping
+configs/ systemd/ docs/
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `make check` | the gate before every commit: gogen-check, lint, test, build |
+| `make check-fast` | lint + test (used by the Stop hook) |
+| `make check-deps` | check that the tools are in `PATH`: go, golangci-lint, buf, protoc-gen-go, protoc-gen-go-grpc, mockery, jq |
+| `make gogen` | `go generate ./...` (buf, mockery) |
+| `make gogen-check` | `gogen`, then `git diff --exit-code` on `gen/` and `mock_*_test.go`: regenerated code must be staged |
+| `make test` / `make lint` / `make fmts` / `make build` | the usual; lint = golangci-lint + buf lint + shellcheck; `GO_PKGS=./internal/x/...` narrows |
+| `make cover` | tests with `coverage.txt` + `coverage.html` |
+| `make gomod` / `make clean-gen` | `go mod tidy` / delete `gen/` |
+| `make run-local` | server with `./.local/` paths |
+| `make clean` | remove `bin/`, coverage files, `.local/` |
+| `make help` | list all targets |
+
+Run one test: `go test -race -count=1 -run 'TestStore_Load/backup_newer' ./internal/storage/`
+
+## Skills — use them
+
+| Skill | When |
+|---|---|
+| `commit` | **every** commit: split, verify, message format, `Refs: spec-0001 REQ-N` |
+| `go-code-style` | writing or reviewing Go: boundaries, errors and the gRPC mapping, concurrency, logging |
+| `go-testing` | tests: fakes vs mockery, synctest vs Eventually, golden files, fuzz |
+| `fs-durability` | anything that writes to disk: state store, atomic writes, resolv.conf apply |
+| `resolv-conf` | parsing/rendering/watching resolv.conf; how DHCP clients rewrite it |
+| `dhcp-simulator` | reproducing external modifications in tests and manual runs |
+| `/spec`, `/verify` | user-invoked workflows: write a spec with REQs; check + independent review |
+| `golang-concurrency`, `golang-grpc` | vendored generic skills (`.claude/skills/VENDORED.md`); **project rules win on conflict** |
+
+Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-scenario matrix, read-only).
+
+## Rules (details in the skills)
+
+- Generated proto types stay inside `internal/handlers/grpc` and `client/internal/dnsclient`.
+- `client/` never imports server `internal/`.
+- Interfaces live in the consumer and are small. Constructors return concrete types.
+- Wrap errors with the action and identifiers. Sentinels live in `errors.go` and are matched with `errors.Is`. The domain→gRPC mapping lives in one place.
+- No `time.Now()`, system paths or env reads in `internal/`. Inject them.
+- Every goroutine stops on ctx and is awaited.
+- Tests:
+  - no `time.Sleep` synchronisation;
+  - `-race` always;
+  - `// REQ-N` comment on tests that prove a requirement.
+- `//nolint:<linter> // <reason>` only.
+
+## Workflow
+
+1. Spec first (`/spec`). Stop for the user's approval before writing code.
+2. Implement in small commits that follow the spec's plan (T-N → REQ-N). Each commit passes `make check` on its own.
+3. After each significant step, run `/verify`. Fix blockers and majors before moving on.
+4. Ambiguity that affects the API, the config or the on-disk format → ask the user. Smaller decisions → decide, then record them in the spec's "Принятые решения".
+5. Notable disagreements with an agent's suggestion → the decision log in `docs/ai-process.md`.
+
+## Never
+
+- Touch real `/etc`, `/run`, `/var/lib` (guarded by permissions and a hook).
+- Edit `gen/` or generated mocks by hand.
+- Commit red, use `--no-verify`, `git push`, or rewrite history the user has seen.
+- Disable a linter or skip a test to get green.
+- Edit DHCP client configuration from the service. It is out of scope: we detect and report.
+
+## Languages
+
+- English: code, comments, commit messages, `CLAUDE.md`, skills, agents.
+- Russian: `docs/` (specs, guides) and proto comments.
+
+## Keeping this file alive
+
+When the user corrects the same agent mistake twice, add a rule here (or to the relevant skill) in a separate commit, `chore(ai): ...`, and log it in `docs/ai-process.md` → "Журнал правок CLAUDE.md". Keep this file under ~150 lines. Move details into skills.

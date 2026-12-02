@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "allow": [
+      "Bash(make *)",
+      "Bash(go build *)",
+      "Bash(go test *)",
+      "Bash(go vet *)",
+      "Bash(go mod *)",
+      "Bash(go generate *)",
+      "Bash(go list *)",
+      "Bash(go doc *)",
+      "Bash(go env *)",
+      "Bash(go version)",
+      "Bash(go fix *)",
+      "Bash(buf format *)",
+      "Bash(buf lint *)",
+      "Bash(buf generate *)",
+      "Bash(buf breaking *)",
+      "Bash(golangci-lint *)",
+      "Bash(mockery *)",
+      "Bash(shellcheck *)",
+      "Bash(jq *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git restore --staged *)",
+      "Bash(git stash push --keep-index *)",
+      "Bash(git stash pop)",
+      "Bash(git rev-parse *)",
+      "Bash(git rev-list *)",
+      "Bash(git merge-base *)",
+      "Bash(git ls-files *)",
+      "Bash(bin/dnsctl *)",
+      "Bash(./bin/dnsctl *)"
+    ],
+    "ask": [
+      "Bash(git checkout *)",
+      "Bash(git switch *)",
+      "Bash(git rebase *)",
+      "Bash(git reset *)",
+      "Bash(git clean *)",
+      "Bash(git clone *)",
+      "Bash(git commit --amend *)",
+      "Bash(rm *)",
+      "Bash(go get *)",
+      "Bash(go install *)"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git * --no-verify *)",
+      "Bash(git reset --hard *)",
+      "Bash(sudo *)",
+      "Bash(chattr *)",
+      "Bash(systemctl *)",
+      "Edit(//etc/**)",
+      "Edit(//run/**)",
+      "Edit(//var/lib/**)",
+      "Edit(//usr/**)",
+      "Edit(/gen/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/guard-paths.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/format.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/stop-check.sh",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}
