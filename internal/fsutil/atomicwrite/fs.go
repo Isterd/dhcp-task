@@ -28,7 +28,10 @@ type FS interface {
 	SyncDir(dir string) error
 }
 
-// OS implements FS with the os package.
+// OS implements FS with the os package. It also has Open, Stat, Mkdir and
+// MkdirAll, so consumers that need more than the writer does (the state
+// store) can declare a wider interface and still use OS and the
+// atomicwritetest double.
 type OS struct{}
 
 var _ FS = OS{}
@@ -41,6 +44,26 @@ func (OS) CreateTemp(dir, pattern string) (File, error) {
 // OpenFile opens a file, see os.OpenFile.
 func (OS) OpenFile(name string, flag int, perm fs.FileMode) (File, error) {
 	return os.OpenFile(name, flag, perm) //nolint:wrapcheck,gosec // thin adapter; the path comes from config
+}
+
+// Open opens a file for reading, see os.Open.
+func (OS) Open(name string) (fs.File, error) {
+	return os.Open(name) //nolint:wrapcheck,gosec // thin adapter; the path comes from config
+}
+
+// Stat describes a file, following symlinks.
+func (OS) Stat(name string) (fs.FileInfo, error) {
+	return os.Stat(name) //nolint:wrapcheck // thin adapter; callers wrap with context
+}
+
+// Mkdir creates a directory, see os.Mkdir.
+func (OS) Mkdir(name string, perm fs.FileMode) error {
+	return os.Mkdir(name, perm) //nolint:wrapcheck // thin adapter; callers wrap with context
+}
+
+// MkdirAll creates a directory and its parents, see os.MkdirAll.
+func (OS) MkdirAll(name string, perm fs.FileMode) error {
+	return os.MkdirAll(name, perm) //nolint:wrapcheck // thin adapter; callers wrap with context
 }
 
 // Lstat describes a file without following a final symlink.

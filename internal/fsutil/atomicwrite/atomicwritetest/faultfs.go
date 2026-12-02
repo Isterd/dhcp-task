@@ -3,6 +3,7 @@ package atomicwritetest
 
 import (
 	"io/fs"
+	"strings"
 	"sync"
 
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
@@ -15,11 +16,16 @@ type Op string
 const (
 	OpCreateTemp Op = "CreateTemp"
 	OpOpenFile   Op = "OpenFile"
+	OpOpen       Op = "Open"
 	OpLstat      Op = "Lstat"
+	OpStat       Op = "Stat"
+	OpMkdir      Op = "Mkdir"
+	OpMkdirAll   Op = "MkdirAll"
 	OpRename     Op = "Rename"
 	OpRemove     Op = "Remove"
 	OpReadDir    Op = "ReadDir"
 	OpSyncDir    Op = "SyncDir"
+	OpRead       Op = "Read"
 	OpWrite      Op = "Write"
 	OpChmod      Op = "Chmod"
 	OpChown      Op = "Chown"
@@ -27,38 +33,64 @@ const (
 	OpClose      Op = "Close"
 )
 
+// Base is the file system FaultFS wraps: the writer's FS plus the read and
+// mkdir calls the state store uses. atomicwrite.OS implements it.
+type Base interface {
+	atomicwrite.FS
+	Open(name string) (fs.File, error)
+	Stat(name string) (fs.FileInfo, error)
+	Mkdir(name string, perm fs.FileMode) error
+	MkdirAll(name string, perm fs.FileMode) error
+}
+
+// Owner is the uid/gid passed to a Chown call.
+type Owner struct {
+	UID, GID int
+}
+
+type rule struct {
+	op     Op
+	prefix string
+	n      int
+	err    error
+	seen   int
+}
+
 // FaultFS wraps a real FS and fails chosen calls.
 //
-// Fail(op, n, err) makes the n-th call (1-based) of op return err. Calls are
-// counted per op over the lifetime of the FaultFS. ShortWrite makes Write
-// report fewer bytes than requested. It is safe for concurrent use.
+// Every call is matched against the name it works on: the file or directory
+// argument, the new path for Rename, the directory for CreateTemp and the
+// file's own name for operations on an open file. FailPath(op, prefix, n,
+// err) makes the n-th (1-based) call of op whose name starts with prefix,
+// counted from the moment the rule is added, return err; Fail is FailPath
+// with an empty prefix. It is safe for concurrent use.
 type FaultFS struct {
-	base atomicwrite.FS
+	base Base
 
 	mu         sync.Mutex
 	calls      map[Op]int
-	faults     map[Op]map[int]error
+	rules      []*rule
 	shortWrite bool
+	chowns     []Owner
 }
 
 // New wraps base; pass atomicwrite.OS{} to work on t.TempDir().
-func New(base atomicwrite.FS) *FaultFS {
-	return &FaultFS{
-		base:   base,
-		calls:  map[Op]int{},
-		faults: map[Op]map[int]error{},
-	}
+func New(base Base) *FaultFS {
+	return &FaultFS{base: base, calls: map[Op]int{}}
 }
 
 // Fail makes the n-th call of op return err.
 func (f *FaultFS) Fail(op Op, n int, err error) *FaultFS {
+	return f.FailPath(op, "", n, err)
+}
+
+// FailPath makes the n-th call of op on a name with the given prefix
+// return err.
+func (f *FaultFS) FailPath(op Op, prefix string, n int, err error) *FaultFS {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if f.faults[op] == nil {
-		f.faults[op] = map[int]error{}
-	}
-	f.faults[op][n] = err
+	f.rules = append(f.rules, &rule{op: op, prefix: prefix, n: n, err: err})
 
 	return f
 }
@@ -81,9 +113,17 @@ func (f *FaultFS) Calls(op Op) int {
 	return f.calls[op]
 }
 
+// Chowns returns the arguments of every Chown call, in order.
+func (f *FaultFS) Chowns() []Owner {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]Owner(nil), f.chowns...)
+}
+
 // CreateTemp implements atomicwrite.FS.
 func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
-	if err := f.hit(OpCreateTemp); err != nil {
+	if err := f.hit(OpCreateTemp, dir); err != nil {
 		return nil, err
 	}
 	file, err := f.base.CreateTemp(dir, pattern)
@@ -96,7 +136,7 @@ func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
 
 // OpenFile implements atomicwrite.FS.
 func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite.File, error) {
-	if err := f.hit(OpOpenFile); err != nil {
+	if err := f.hit(OpOpenFile, name); err != nil {
 		return nil, err
 	}
 	file, err := f.base.OpenFile(name, flag, perm)
@@ -107,18 +147,58 @@ func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite
 	return &faultFile{File: file, fs: f}, nil
 }
 
+// Open implements atomicwrite.FS.
+func (f *FaultFS) Open(name string) (fs.File, error) {
+	if err := f.hit(OpOpen, name); err != nil {
+		return nil, err
+	}
+	file, err := f.base.Open(name)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // test double passes errors through unchanged
+	}
+
+	return &faultReader{File: file, fs: f, name: name}, nil
+}
+
 // Lstat implements atomicwrite.FS.
 func (f *FaultFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := f.hit(OpLstat); err != nil {
+	if err := f.hit(OpLstat, name); err != nil {
 		return nil, err
 	}
 
 	return f.base.Lstat(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
+// Stat implements atomicwrite.FS.
+func (f *FaultFS) Stat(name string) (fs.FileInfo, error) {
+	if err := f.hit(OpStat, name); err != nil {
+		return nil, err
+	}
+
+	return f.base.Stat(name) //nolint:wrapcheck // test double passes errors through unchanged
+}
+
+// Mkdir implements atomicwrite.FS.
+func (f *FaultFS) Mkdir(name string, perm fs.FileMode) error {
+	if err := f.hit(OpMkdir, name); err != nil {
+		return err
+	}
+
+	return f.base.Mkdir(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
+}
+
+// MkdirAll implements atomicwrite.FS.
+func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
+	if err := f.hit(OpMkdirAll, name); err != nil {
+		return err
+	}
+
+	return f.base.MkdirAll(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
+}
+
 // Rename implements atomicwrite.FS.
 func (f *FaultFS) Rename(oldpath, newpath string) error {
-	if err := f.hit(OpRename); err != nil {
+	if err := f.hit(OpRename, newpath); err != nil {
 		return err
 	}
 
@@ -127,7 +207,7 @@ func (f *FaultFS) Rename(oldpath, newpath string) error {
 
 // Remove implements atomicwrite.FS.
 func (f *FaultFS) Remove(name string) error {
-	if err := f.hit(OpRemove); err != nil {
+	if err := f.hit(OpRemove, name); err != nil {
 		return err
 	}
 
@@ -136,7 +216,7 @@ func (f *FaultFS) Remove(name string) error {
 
 // ReadDir implements atomicwrite.FS.
 func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := f.hit(OpReadDir); err != nil {
+	if err := f.hit(OpReadDir, name); err != nil {
 		return nil, err
 	}
 
@@ -145,20 +225,45 @@ func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
 
 // SyncDir implements atomicwrite.FS.
 func (f *FaultFS) SyncDir(dir string) error {
-	if err := f.hit(OpSyncDir); err != nil {
+	if err := f.hit(OpSyncDir, dir); err != nil {
 		return err
 	}
 
 	return f.base.SyncDir(dir) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-func (f *FaultFS) hit(op Op) error {
+func (f *FaultFS) hit(op Op, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.calls[op]++
+	// Every matching rule sees the call, even when an earlier one fires.
+	var err error
+	for _, r := range f.rules {
+		if r.op != op || !strings.HasPrefix(name, r.prefix) {
+			continue
+		}
+		r.seen++
+		if r.seen == r.n && err == nil {
+			err = r.err
+		}
+	}
 
-	return f.faults[op][f.calls[op]]
+	return err
+}
+
+func (f *FaultFS) isShort() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.shortWrite
+}
+
+func (f *FaultFS) recordChown(uid, gid int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.chowns = append(f.chowns, Owner{UID: uid, GID: gid})
 }
 
 type faultFile struct {
@@ -168,15 +273,10 @@ type faultFile struct {
 }
 
 func (f *faultFile) Write(p []byte) (int, error) {
-	if err := f.fs.hit(OpWrite); err != nil {
+	if err := f.fs.hit(OpWrite, f.Name()); err != nil {
 		return 0, err
 	}
-
-	f.fs.mu.Lock()
-	short := f.fs.shortWrite
-	f.fs.mu.Unlock()
-
-	if short && len(p) > 0 {
+	if f.fs.isShort() && len(p) > 0 {
 		return f.File.Write(p[:len(p)-1]) //nolint:wrapcheck // test double passes errors through unchanged
 	}
 
@@ -184,7 +284,7 @@ func (f *faultFile) Write(p []byte) (int, error) {
 }
 
 func (f *faultFile) Chmod(mode fs.FileMode) error {
-	if err := f.fs.hit(OpChmod); err != nil {
+	if err := f.fs.hit(OpChmod, f.Name()); err != nil {
 		return err
 	}
 
@@ -192,7 +292,8 @@ func (f *faultFile) Chmod(mode fs.FileMode) error {
 }
 
 func (f *faultFile) Chown(uid, gid int) error {
-	if err := f.fs.hit(OpChown); err != nil {
+	f.fs.recordChown(uid, gid)
+	if err := f.fs.hit(OpChown, f.Name()); err != nil {
 		return err
 	}
 
@@ -200,7 +301,7 @@ func (f *faultFile) Chown(uid, gid int) error {
 }
 
 func (f *faultFile) Sync() error {
-	if err := f.fs.hit(OpSync); err != nil {
+	if err := f.fs.hit(OpSync, f.Name()); err != nil {
 		return err
 	}
 
@@ -208,7 +309,7 @@ func (f *faultFile) Sync() error {
 }
 
 func (f *faultFile) Close() error {
-	if err := f.fs.hit(OpClose); err != nil {
+	if err := f.fs.hit(OpClose, f.Name()); err != nil {
 		// Still release the descriptor, like a real failed close does.
 		_ = f.File.Close()
 
@@ -216,4 +317,19 @@ func (f *faultFile) Close() error {
 	}
 
 	return f.File.Close() //nolint:wrapcheck // test double passes errors through unchanged
+}
+
+type faultReader struct {
+	fs.File
+
+	fs   *FaultFS
+	name string
+}
+
+func (r *faultReader) Read(p []byte) (int, error) {
+	if err := r.fs.hit(OpRead, r.name); err != nil {
+		return 0, err
+	}
+
+	return r.File.Read(p) //nolint:wrapcheck // test double passes errors through unchanged
 }

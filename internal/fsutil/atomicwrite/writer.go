@@ -27,13 +27,13 @@ func New(fsys FS) *Writer {
 // Replace atomically replaces path with data.
 //
 // The mode and, when possible, the owner of an existing target are kept;
-// a new target gets perm. A crash at any point leaves either the old or the
-// new content at path. On error the temp file is removed.
+// a new target gets perm. A target that is not a regular file (a symlink
+// owned by another subsystem) is refused with ErrNotRegular. A crash at any
+// point leaves either the old or the new content at path. On error the temp
+// file is removed; an error wrapping ErrNotDurable means the new content is
+// already in place.
 func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error) {
-	dir, base := filepath.Split(path)
-	if dir == "" {
-		dir = "."
-	}
+	dir, base := filepath.Dir(path), filepath.Base(path)
 
 	mode, owner, err := w.targetAttrs(path, perm)
 	if err != nil {
@@ -63,7 +63,7 @@ func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error)
 	}
 	tmpName = ""
 	if err := w.fsys.SyncDir(dir); err != nil {
-		return fmt.Errorf("sync dir after replacing %s: %w", path, err)
+		return fmt.Errorf("%w: sync dir after replacing %s: %w", ErrNotDurable, path, err)
 	}
 
 	return nil
@@ -75,24 +75,38 @@ func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error)
 // file while it runs; use it only where Replace cannot work (bind mounts).
 // A missing target is created with perm.
 func (w *Writer) WriteInPlace(path string, data []byte, perm fs.FileMode) error {
+	_, statErr := w.fsys.Lstat(path)
+	created := errors.Is(statErr, fs.ErrNotExist)
+
 	f, err := w.fsys.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, perm)
 	if err != nil {
 		return fmt.Errorf("open %s for in-place write: %w", path, err)
 	}
-	if err := writeAll(f, data); err != nil {
-		// The write already failed; the close error adds nothing.
+	fail := func(step string, err error) error {
+		// The step already failed; the close error adds nothing.
 		_ = f.Close()
 
-		return fmt.Errorf("write %s: %w", path, err)
+		return fmt.Errorf("%s %s: %w", step, path, err)
+	}
+	if err := writeAll(f, data); err != nil {
+		return fail("write", err)
+	}
+	if created {
+		// OpenFile applies the umask; a new file must get exactly perm.
+		if err := f.Chmod(perm); err != nil {
+			return fail("chmod", err)
+		}
 	}
 	if err := f.Sync(); err != nil {
-		// The write already failed; the close error adds nothing.
-		_ = f.Close()
-
-		return fmt.Errorf("sync %s: %w", path, err)
+		return fail("sync", err)
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", path, err)
+	}
+	if created {
+		if err := w.fsys.SyncDir(filepath.Dir(path)); err != nil {
+			return fmt.Errorf("%w: sync dir after creating %s: %w", ErrNotDurable, path, err)
+		}
 	}
 
 	return nil
@@ -101,10 +115,7 @@ func (w *Writer) WriteInPlace(path string, data []byte, perm fs.FileMode) error 
 // RemoveStale deletes temp files that Replace left next to path after a
 // crash, and returns their names.
 func (w *Writer) RemoveStale(path string) ([]string, error) {
-	dir, base := filepath.Split(path)
-	if dir == "" {
-		dir = "."
-	}
+	dir, base := filepath.Dir(path), filepath.Base(path)
 
 	entries, err := w.fsys.ReadDir(dir)
 	if err != nil {
@@ -146,6 +157,10 @@ func (w *Writer) targetAttrs(path string, perm fs.FileMode) (fs.FileMode, *fileO
 		return perm, nil, nil
 	case err != nil:
 		return 0, nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return 0, nil, fmt.Errorf("replace %s (%s): %w", path, info.Mode().Type(), ErrNotRegular)
 	}
 
 	var owner *fileOwner

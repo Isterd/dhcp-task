@@ -129,6 +129,7 @@ func TestWriter_Replace_syncDirFails(t *testing.T) {
 	err := atomicwrite.New(fsys).Replace(path, []byte("new"), 0o640)
 
 	require.ErrorIs(t, err, errInjected)
+	require.ErrorIs(t, err, atomicwrite.ErrNotDurable, "the caller must know the content is already replaced")
 	assert.Equal(t, "new", readFile(t, path))
 	assertNoTemp(t, dir)
 	assert.Equal(t, 0, fsys.Calls(atomicwritetest.OpRemove), "must not remove anything after the rename")
@@ -173,16 +174,104 @@ func TestWriter_WriteInPlace(t *testing.T) {
 	assert.Equal(t, fs.FileMode(0o640), after.Mode().Perm())
 }
 
-// REQ-10: a missing target is created with the default mode.
+// REQ-7, REQ-10: a missing target is created with exactly perm, whatever
+// the umask, and its directory entry is fsynced.
 func TestWriter_WriteInPlace_newFile(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "resolv.conf")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "resolv.conf")
+	fsys := atomicwritetest.New(atomicwrite.OS{})
 
-	require.NoError(t, atomicwrite.New(atomicwrite.OS{}).WriteInPlace(path, []byte("x\n"), 0o600))
+	// 0o666 would lose bits to any usual umask without the explicit chmod.
+	require.NoError(t, atomicwrite.New(fsys).WriteInPlace(path, []byte("x\n"), 0o666))
 
 	info, err := os.Stat(path)
 	require.NoError(t, err)
-	assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm()&^0o022)
+	assert.Equal(t, fs.FileMode(0o666), info.Mode().Perm())
+	assert.Equal(t, 1, fsys.Calls(atomicwritetest.OpSyncDir))
+}
+
+// REQ-10: an existing target is not re-chmodded and needs no dir fsync.
+func TestWriter_WriteInPlace_existingNoDirSync(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	writeFile(t, path, "old\n", 0o644)
+	fsys := atomicwritetest.New(atomicwrite.OS{})
+
+	require.NoError(t, atomicwrite.New(fsys).WriteInPlace(path, []byte("new\n"), 0o600))
+
+	assert.Equal(t, 0, fsys.Calls(atomicwritetest.OpChmod))
+	assert.Equal(t, 0, fsys.Calls(atomicwritetest.OpSyncDir))
+}
+
+// REQ-10: a failed dir fsync after creating the file is reported as not durable.
+func TestWriter_WriteInPlace_newFileSyncDirFails(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	fsys := atomicwritetest.New(atomicwrite.OS{}).Fail(atomicwritetest.OpSyncDir, 1, errInjected)
+
+	err := atomicwrite.New(fsys).WriteInPlace(path, []byte("x\n"), 0o644)
+
+	require.ErrorIs(t, err, atomicwrite.ErrNotDurable)
+	assert.Equal(t, "x\n", readFile(t, path))
+}
+
+// REQ-9: Replace never turns another subsystem's symlink into our file.
+func TestWriter_Replace_symlinkTarget(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "stub-resolv.conf")
+	writeFile(t, target, "owned by someone else\n", 0o644)
+	link := filepath.Join(dir, "resolv.conf")
+	require.NoError(t, os.Symlink(target, link))
+
+	err := atomicwrite.New(atomicwrite.OS{}).Replace(link, []byte("ours\n"), 0o644)
+
+	require.ErrorIs(t, err, atomicwrite.ErrNotRegular)
+	info, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.Equal(t, fs.ModeSymlink, info.Mode().Type(), "the link must stay a link")
+	assert.Equal(t, "owned by someone else\n", readFile(t, target))
+	assertNoTemp(t, dir)
+}
+
+// REQ-7: the owner of the existing file is copied to the new one.
+func TestWriter_Replace_preservesOwner(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	writeFile(t, path, "old\n", 0o644)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	st, ok := info.Sys().(*syscall.Stat_t)
+	require.True(t, ok)
+	fsys := atomicwritetest.New(atomicwrite.OS{})
+
+	require.NoError(t, atomicwrite.New(fsys).Replace(path, []byte("new\n"), 0o600))
+
+	assert.Equal(t, []atomicwritetest.Owner{{UID: int(st.Uid), GID: int(st.Gid)}}, fsys.Chowns())
+}
+
+// REQ-7: without the right to chown (not root) the write still succeeds.
+func TestWriter_Replace_chownEPERM(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	writeFile(t, path, "old\n", 0o644)
+	fsys := atomicwritetest.New(atomicwrite.OS{}).Fail(atomicwritetest.OpChown, 1, syscall.EPERM)
+
+	require.NoError(t, atomicwrite.New(fsys).Replace(path, []byte("new\n"), 0o644))
+
+	assert.Equal(t, "new\n", readFile(t, path))
+}
+
+// REQ-7: a new file gets no chown, only the requested mode.
+func TestWriter_Replace_newFileNoChown(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	fsys := atomicwritetest.New(atomicwrite.OS{})
+
+	require.NoError(t, atomicwrite.New(fsys).Replace(path, []byte("v1"), 0o640))
+
+	assert.Empty(t, fsys.Chowns())
 }
 
 // REQ-9: the in-place write never writes through a symlink.

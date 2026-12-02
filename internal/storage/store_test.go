@@ -328,8 +328,8 @@ func TestStore_Save_backupWriteFails(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	s := e.store()
-	cur := save(t, s, dns.State{}, srvA) // renames: primary 1, backup 2
-	e.fsys.Fail(atomicwritetest.OpRename, 4, errInjected)
+	cur := save(t, s, dns.State{}, srvA)
+	e.fsys.Fail(atomicwritetest.OpRename, 2, errInjected) // 1: primary, 2: backup
 
 	st, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
 
@@ -352,7 +352,7 @@ func TestStore_Save_compensationFails(t *testing.T) {
 	e := newEnv(t)
 	s := e.store()
 	cur := save(t, s, dns.State{}, srvA)
-	e.fsys.Fail(atomicwritetest.OpRename, 4, errInjected).Fail(atomicwritetest.OpRename, 5, errInjected)
+	e.fsys.Fail(atomicwritetest.OpRename, 2, errInjected).Fail(atomicwritetest.OpRename, 3, errInjected)
 
 	_, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
 
@@ -366,7 +366,7 @@ func TestStore_Save_primaryWriteFails(t *testing.T) {
 	s := e.store()
 	cur := save(t, s, dns.State{}, srvA)
 	before := readBytes(t, e.primary())
-	e.fsys.Fail(atomicwritetest.OpRename, 3, errInjected)
+	e.fsys.Fail(atomicwritetest.OpRename, 1, errInjected)
 
 	st, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
 
