@@ -32,6 +32,13 @@ linters:
     - noinlineerr
 
   settings:
+    tagliatelle:
+      case:
+        rules:
+          # On-disk documents and the YAML config use snake_case
+          # (fs-durability §3, spec config section).
+          json: snake
+          yaml: snake
     ireturn:
       allow:
         - anon
