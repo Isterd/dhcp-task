@@ -28,11 +28,13 @@ const (
 // protovalidate. Правила ниже относятся к конфигу после применения дефолтов.
 type Config struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Идентификатор узла, записывается в состояние. По умолчанию — hostname.
+	// Идентификатор узла, записывается в состояние. По умолчанию — hostname
+	// (до 64 символов, HOST_NAME_MAX).
 	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	// Максимальное число DNS-серверов в desired. По умолчанию 3.
 	// Больше трёх не допускается: glibc использует только первые три (MAXNS).
-	MaxServers uint32 `protobuf:"varint,2,opt,name=max_servers,json=maxServers,proto3" json:"max_servers,omitempty"`
+	// optional: явный 0 должен отклоняться, а не заменяться дефолтом.
+	MaxServers *uint32 `protobuf:"varint,2,opt,name=max_servers,json=maxServers,proto3,oneof" json:"max_servers,omitempty"`
 	// Путь к управляемому resolv.conf. По умолчанию /etc/resolv.conf.
 	ResolvConfPath string `protobuf:"bytes,3,opt,name=resolv_conf_path,json=resolvConfPath,proto3" json:"resolv_conf_path,omitempty"`
 	// Способ записи resolv.conf: auto — rename, при EBUSY/EXDEV (bind mount)
@@ -103,8 +105,8 @@ func (x *Config) GetNodeId() string {
 }
 
 func (x *Config) GetMaxServers() uint32 {
-	if x != nil {
-		return x.MaxServers
+	if x != nil && x.MaxServers != nil {
+		return *x.MaxServers
 	}
 	return 0
 }
@@ -377,11 +379,11 @@ var File_dnsmgr_config_v1_config_proto protoreflect.FileDescriptor
 
 const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"\n" +
-	"\x1ddnsmgr/config/v1/config.proto\x12\x10dnsmgr.config.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xa5\x05\n" +
+	"\x1ddnsmgr/config/v1/config.proto\x12\x10dnsmgr.config.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xba\x05\n" +
 	"\x06Config\x12\"\n" +
-	"\anode_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06nodeId\x12*\n" +
-	"\vmax_servers\x18\x02 \x01(\rB\t\xbaH\x06*\x04\x18\x03(\x01R\n" +
-	"maxServers\x121\n" +
+	"\anode_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x06nodeId\x12/\n" +
+	"\vmax_servers\x18\x02 \x01(\rB\t\xbaH\x06*\x04\x18\x03(\x01H\x00R\n" +
+	"maxServers\x88\x01\x01\x121\n" +
 	"\x10resolv_conf_path\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0eresolvConfPath\x12;\n" +
 	"\n" +
 	"apply_mode\x18\x04 \x01(\tB\x1c\xbaH\x19r\x17R\x04autoR\x06renameR\ainplaceR\tapplyMode\x12;\n" +
@@ -394,7 +396,8 @@ const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"\x0frescan_interval\x18\n" +
 	" \x01(\v2\x19.google.protobuf.DurationB\x0f\xbaH\f\xaa\x01\t\"\x03\b\x90\x1c2\x02\b\x01R\x0erescanInterval\x128\n" +
 	"\x06listen\x18\v \x01(\v2\x18.dnsmgr.config.v1.ListenB\x06\xbaH\x03\xc8\x01\x01R\x06listen\x12/\n" +
-	"\x03log\x18\f \x01(\v2\x15.dnsmgr.config.v1.LogB\x06\xbaH\x03\xc8\x01\x01R\x03log\"\x9c\x01\n" +
+	"\x03log\x18\f \x01(\v2\x15.dnsmgr.config.v1.LogB\x06\xbaH\x03\xc8\x01\x01R\x03logB\x0e\n" +
+	"\f_max_servers\"\x9c\x01\n" +
 	"\x06Backup\x12\x19\n" +
 	"\x03dir\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03dir\x12\x1f\n" +
 	"\brequired\x18\x02 \x01(\bH\x00R\brequired\x88\x01\x01\x122\n" +
@@ -453,6 +456,7 @@ func file_dnsmgr_config_v1_config_proto_init() {
 	if File_dnsmgr_config_v1_config_proto != nil {
 		return
 	}
+	file_dnsmgr_config_v1_config_proto_msgTypes[0].OneofWrappers = []any{}
 	file_dnsmgr_config_v1_config_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

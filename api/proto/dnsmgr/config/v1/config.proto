@@ -9,14 +9,16 @@ import "google/protobuf/duration.proto";
 // незаданные поля заполняются дефолтами, затем конфиг проверяется
 // protovalidate. Правила ниже относятся к конфигу после применения дефолтов.
 message Config {
-  // Идентификатор узла, записывается в состояние. По умолчанию — hostname.
+  // Идентификатор узла, записывается в состояние. По умолчанию — hostname
+  // (до 64 символов, HOST_NAME_MAX).
   string node_id = 1 [(buf.validate.field).string = {
     min_len: 1
-    max_len: 63
+    max_len: 64
   }];
   // Максимальное число DNS-серверов в desired. По умолчанию 3.
   // Больше трёх не допускается: glibc использует только первые три (MAXNS).
-  uint32 max_servers = 2 [(buf.validate.field).uint32 = {
+  // optional: явный 0 должен отклоняться, а не заменяться дефолтом.
+  optional uint32 max_servers = 2 [(buf.validate.field).uint32 = {
     gte: 1
     lte: 3
   }];
