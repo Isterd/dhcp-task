@@ -1,0 +1,36 @@
+@startuml c2-container
+!include <C4/C4_Container>
+title C2 — контейнеры и компоненты dnsmgrd
+
+Person(operator, "Оператор СХД")
+Container(dnsctl, "dnsctl", "Go, cobra", "Вывод table/json, коды выхода; client/internal/dnsclient")
+
+System_Boundary(srv, "dnsmgrd") {
+  Container(api, "gRPC API", "internal/handlers/grpc", "DnsReadService, DnsWriteService, health; protovalidate; единый маппинг ошибок")
+  Container(service, "dns.Service", "internal/dns", "List / Add / Remove / Observe / Reapply; один мьютекс на запись")
+  Container(store, "State store", "internal/storage", "primary + backup, checksum, generation, recovery, компенсация")
+  Container(resolvfile, "resolvfile", "internal/resolvfile + resolvconf", "Lstat, lossless parse/render, apply_mode, хэш")
+  Container(watcher, "Watcher", "internal/watcher", "fsnotify на каталог, debounce, rescan")
+  Container(reconciler, "Reconciler", "internal/reconciler", "report | enforce, backoff, повтор apply, проверка и выравнивание backup")
+}
+
+ContainerDb_Ext(primary, "state.json (primary)", "системный диск")
+ContainerDb_Ext(backup, "state.json (backup)", "резервный диск")
+ContainerDb_Ext(resolv, "/etc/resolv.conf")
+System_Ext(dhcp, "DHCP-клиент")
+
+Rel(operator, dnsctl, "запускает")
+Rel(dnsctl, api, "gRPC")
+Rel(api, service, "вызывает")
+Rel(service, store, "Load / Save / BackupAvailable")
+Rel(service, resolvfile, "Read / Apply")
+Rel(store, primary, "atomicwrite")
+Rel(store, backup, "atomicwrite")
+Rel(resolvfile, resolv, "читает / пишет")
+Rel(watcher, resolv, "inotify на каталог")
+Rel(watcher, reconciler, "сигнал (chan, ёмкость 1)")
+Rel(reconciler, service, "Observe / Reapply")
+Rel(reconciler, store, "BackupAvailable / HealBackup")
+Rel(reconciler, api, "write health SERVING / NOT_SERVING")
+Rel(dhcp, resolv, "перезаписывает")
+@enduml

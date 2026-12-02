@@ -1,0 +1,70 @@
+@startuml seq-write
+title Запись: AddServers / RemoveServers
+actor "dnsctl" as cli
+participant "gRPC API" as api
+participant "dns.Service\n(мьютекс)" as svc
+participant "resolvfile" as rf
+participant "State store" as st
+database "primary" as p
+database "backup" as b
+database "resolv.conf" as rc
+
+cli -> api : AddServers(servers)
+api -> api : protovalidate
+api -> svc : Add(servers)
+activate svc
+alt защёлка corrupted
+  svc --> api : ErrStateCorrupted
+else
+  svc -> svc : netip, дубликаты (ALREADY_EXISTS),\nmax_servers
+  svc -> rf : Read()
+  rf -> rc : Lstat + read + sha256
+  alt симлинк
+    svc --> api : ErrResolvConfUnmanaged
+  else
+    svc -> svc : отпечаток != ourHash и != seenHash\n→ зафиксировать внешнее изменение
+    svc -> st : BackupAvailable()
+    alt backup недоступен и required
+      svc --> api : ErrBackupUnavailable
+    else
+      note over svc, st : дальше — context.WithoutCancel
+      svc -> st : Save(generation + 1)
+      st -> p : atomic replace
+      alt ошибка primary
+        st --> svc : ошибка
+        svc --> api : ошибка (in-memory не меняется)
+      else
+        st -> b : atomic replace
+        alt ошибка backup (в т.ч. ENOSPC)
+          st -> p : компенсация: прежние серверы,\ngeneration + 2
+          alt компенсация упала
+            st --> svc : ErrStateCorrupted
+            svc -> svc : corrupted = true\n(write health NOT_SERVING)
+            svc --> api : ErrStateCorrupted
+          else
+            st --> svc : записано: прежние, generation + 2
+            svc -> svc : in-memory = прежние, generation + 2
+            svc --> api : ErrBackupUnavailable
+          end
+        else
+          st --> svc : записано: generation + 1
+          svc -> svc : in-memory = новое состояние
+          svc -> rf : Read() ещё раз (необработанное\nвнешнее изменение → зафиксировать)
+          svc -> rf : Apply(render(desired))
+          rf -> rc : rename (или на месте с O_NOFOLLOW\nпри EBUSY/EXDEV и apply_mode=auto)
+          alt ошибка apply
+            svc -> svc : applyPending = true
+            svc --> api : ErrApply(generation) → APPLY_FAILED
+          else
+            svc -> svc : ourHash = seenHash = sha256
+            svc -> rf : Read() — итоговое состояние
+            svc --> api : состояние
+          end
+        end
+      end
+    end
+  end
+end
+deactivate svc
+api --> cli : AddServersResponse или ошибка
+@enduml

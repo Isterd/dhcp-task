@@ -1,0 +1,40 @@
+@startuml seq-drift
+title Внешнее изменение resolv.conf
+participant "DHCP-клиент" as dhcp
+database "resolv.conf" as rc
+participant "Watcher" as w
+participant "Reconciler" as r
+participant "dns.Service\n(мьютекс)" as svc
+
+dhcp -> rc : mv -f / cat > / rm + create
+rc -> w : fsnotify (каталог, фильтр по имени)
+w -> w : debounce 200 мс\n(сброс на каждом событии)
+note right of w : rescan каждые 30 с и при\nошибке/переполнении fsnotify\nдают тот же сигнал
+w -> r : сигнал (chan, ёмкость 1)
+r -> svc : Observe()
+svc -> rc : Lstat + read + sha256\n(absent, если файла нет)
+alt отпечаток == ourHash или == seenHash
+  svc --> r : без изменений
+else новое содержимое
+  svc -> svc : lastExternalChangeAt = now\nseenHash = отпечаток\nInfo: nameserver до/после
+  svc --> r : статус
+end
+alt UNMANAGED
+  r -> r : не боремся
+else applyPending (любая политика)
+  r -> r : ждать backoff
+  r -> svc : Reapply()
+else enforce и generation > 0 и (DRIFTED или файла нет)
+  r -> r : ждать текущий backoff\n(1 с → ×2 → 5 мин)
+  r -> svc : Reapply()
+  svc -> rc : Lstat + read: перепроверка статуса
+  alt всё ещё DRIFTED / нет файла
+    svc -> rc : apply desired
+    svc -> svc : ourHash = seenHash = sha256
+  else IN_SYNC или UNMANAGED
+    svc -> svc : ничего не пишем
+  end
+else report
+  r -> r : только лог
+end
+@enduml
