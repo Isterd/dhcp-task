@@ -33,10 +33,13 @@ var (
 	errNotDir        = errors.New("not a directory")
 	errNotMountpoint = errors.New("not a mount point")
 	errNoStatT       = errors.New("cannot tell whether it is a mount point")
-	// errBackupAhead: the backup holds a newer generation than the state in
+	// errCopyAhead: a copy holds a newer generation than the state in
 	// memory, e.g. the backup disk was mounted after a start with an empty
 	// system disk. Writing would lower the generation on disk.
-	errBackupAhead = errors.New("backup copy is ahead of the loaded state")
+	errCopyAhead = errors.New("state copy is ahead of the loaded state")
+	// errCopyUnreadable: a copy that a write would replace cannot be read,
+	// so it is unknown what the write would destroy.
+	errCopyUnreadable = errors.New("state copy unreadable")
 	// errUnreadable: a copy could not be read (EIO, EACCES) and no valid copy
 	// exists. Starting empty could later overwrite it.
 	errUnreadable = errors.New("state copy unreadable and no valid copy found")
@@ -138,9 +141,7 @@ func (s *Store) Load(ctx context.Context) (dns.State, error) {
 	backup := s.readCopy(s.BackupPath(), true)
 
 	if err := refuseLoad(primary, backup); err != nil {
-		s.log.Error("refusing to load state", "primary", primary.describe(), "backup", backup.describe(), "err", err)
-
-		return dns.State{}, err
+		return dns.State{}, fmt.Errorf("primary %s, backup %s: %w", primary.describe(), backup.describe(), err)
 	}
 
 	chosen, conflict, ok := pick(primary, backup, s.log)
@@ -182,7 +183,7 @@ func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (
 		return cur, fmt.Errorf("save state: %w", err)
 	}
 
-	backupErr, err := s.precheck(ctx, cur)
+	skip, err := s.precheck(ctx, cur)
 	if err != nil {
 		return cur, err
 	}
@@ -200,9 +201,9 @@ func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (
 		return cur, err
 	}
 
-	if backupErr != nil {
+	if skip != nil {
 		s.log.Warn("backup unavailable, state written to primary only",
-			"generation", next.Generation, "err", backupErr)
+			"generation", next.Generation, "err", skip)
 
 		return next, nil
 	}
@@ -223,9 +224,9 @@ func (s *Store) HealBackup(ctx context.Context, cur dns.State) error {
 		return err
 	}
 
-	c, err := s.inspectBackup(cur)
+	c, err := s.inspect(s.BackupPath(), cur)
 	if err != nil {
-		return err
+		return backupErr(err)
 	}
 	switch {
 	case c.missing && cur.Generation == 0:
@@ -247,55 +248,77 @@ func (s *Store) HealBackup(ctx context.Context, cur dns.State) error {
 
 func (s *Store) backupSub() string { return filepath.Join(s.cfg.BackupDir, backupSubdir) }
 
-// precheck decides whether a write may start. skip is why the backup will
-// not be written (nil: it will be); err rejects the write.
+// precheck decides whether a write may start. It reads both copies first:
+// a write must never replace a copy that is unreadable, from a newer
+// schema or ahead of cur. skip is why the backup will not be written (nil:
+// it will be); err rejects the write. Suspect copies are set aside only
+// once the write is allowed.
 func (s *Store) precheck(ctx context.Context, cur dns.State) (skip, err error) {
-	if err := s.BackupAvailable(ctx); err != nil {
-		if s.cfg.BackupRequired {
-			return nil, err
-		}
-
-		return err, nil
+	skip = s.BackupAvailable(ctx)
+	if skip != nil && s.cfg.BackupRequired {
+		return nil, skip
 	}
-	c, err := s.inspectBackup(cur)
+
+	primary, err := s.inspect(s.PrimaryPath(), cur)
 	if err != nil {
-		return nil, err
-	}
-	if c.suspect {
-		s.setAside(c.copyResult)
+		return nil, fmt.Errorf("primary copy: %w", err)
 	}
 
-	return nil, nil
+	var backup backupCheck
+	if skip == nil {
+		backup, err = s.inspect(s.BackupPath(), cur)
+		switch {
+		case errors.Is(err, errCopyUnreadable) && !s.cfg.BackupRequired:
+			// Optional backup: leave the unreadable copy alone, write the
+			// primary only (REQ-6).
+			skip, backup = backupErr(err), backupCheck{}
+		case err != nil:
+			return nil, backupErr(err)
+		}
+	}
+
+	for _, c := range []backupCheck{primary, backup} {
+		if c.suspect {
+			s.setAside(c.copyResult)
+		}
+	}
+
+	return skip, nil
 }
 
-// backupCheck is a read backup copy plus whether it must be set aside
-// before it is overwritten.
+// backupErr classifies an inspect error of the backup copy: unreadable
+// means the backup is unavailable; anything else passes through.
+func backupErr(err error) error {
+	if errors.Is(err, errCopyUnreadable) {
+		return fmt.Errorf("%w: backup copy: %w", dns.ErrBackupUnavailable, err)
+	}
+
+	return err
+}
+
+// backupCheck is a read copy plus whether it must be set aside before it
+// is overwritten.
 type backupCheck struct {
 	copyResult
 
 	suspect bool
 }
 
-// inspectBackup reads the backup before a write and refuses the write when
-// overwriting the copy could lose data.
-func (s *Store) inspectBackup(cur dns.State) (backupCheck, error) {
-	c := s.readCopy(s.BackupPath(), false)
+// inspect reads a copy that a write is about to replace and refuses the
+// write when that could lose data.
+func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
+	c := s.readCopy(path, false)
 	switch {
 	case c.unreadable:
-		return backupCheck{}, fmt.Errorf("%w: backup copy unreadable: %w", dns.ErrBackupUnavailable, c.err)
+		return backupCheck{}, fmt.Errorf("%w: %w", errCopyUnreadable, c.err)
 	case c.newer:
-		s.log.Error("backup copy has a newer schema, refusing to overwrite it", "path", c.path, "err", c.err)
-
 		return backupCheck{}, fmt.Errorf("%w: %w: %w", dns.ErrStateCorrupted, errDowngrade, c.err)
 	case c.valid && c.state.Generation > cur.Generation:
-		s.log.Error("backup copy is ahead of the loaded state, restart to recover from it",
-			"backup_generation", c.state.Generation, "generation", cur.Generation)
-
-		return backupCheck{}, fmt.Errorf("%w: %w: backup at generation %d, loaded %d",
-			dns.ErrStateCorrupted, errBackupAhead, c.state.Generation, cur.Generation)
-	case c.valid && c.state.Generation == cur.Generation && !sameServers(c.state, cur):
-		s.log.Error("backup copy has the same generation but different content",
-			"generation", cur.Generation, "backup", c.state.Servers, "loaded", cur.Servers)
+		return backupCheck{}, fmt.Errorf("%w: %w: %s at generation %d, loaded %d; restart to recover from it",
+			dns.ErrStateCorrupted, errCopyAhead, path, c.state.Generation, cur.Generation)
+	case c.valid && c.state.Generation == cur.Generation && !sameState(c.state, cur):
+		s.log.Error("state copy has the loaded generation but different content",
+			"path", path, "generation", cur.Generation, "copy", c.state.Servers, "loaded", cur.Servers)
 		c.err = errConflict
 
 		return backupCheck{copyResult: c, suspect: true}, nil
@@ -361,17 +384,11 @@ func (s *Store) checkBackupDir() error {
 		}
 	}
 
-	sub := s.backupSub()
-	switch err := s.fsys.Mkdir(sub, dirPerm); {
-	case err == nil:
-		if err := s.fsys.SyncDir(s.cfg.BackupDir); err != nil {
-			return fmt.Errorf("sync backup dir after creating %s: %w", sub, err)
-		}
-	case !errors.Is(err, fs.ErrExist):
-		return fmt.Errorf("create backup subdir: %w", err)
+	if err := s.ensureBackupSub(); err != nil {
+		return err
 	}
 
-	probe, err := s.fsys.CreateTemp(sub, atomicwrite.TempPattern(probeBase))
+	probe, err := s.fsys.CreateTemp(s.backupSub(), atomicwrite.TempPattern(probeBase))
 	if err != nil {
 		return fmt.Errorf("backup dir not writable: %w", err)
 	}
@@ -380,6 +397,31 @@ func (s *Store) checkBackupDir() error {
 	removeErr := s.fsys.Remove(name)
 	if err := errors.Join(closeErr, removeErr); err != nil {
 		return fmt.Errorf("backup write probe: %w", err)
+	}
+
+	return nil
+}
+
+// ensureBackupSub creates our subdirectory inside the backup mount point
+// and checks that it is a real directory.
+func (s *Store) ensureBackupSub() error {
+	sub := s.backupSub()
+	switch err := s.fsys.Mkdir(sub, dirPerm); {
+	case err == nil:
+		if err := s.fsys.SyncDir(s.cfg.BackupDir); err != nil {
+			return fmt.Errorf("sync backup dir after creating %s: %w", sub, err)
+		}
+	case !errors.Is(err, fs.ErrExist):
+		return fmt.Errorf("create backup subdir: %w", err)
+	default:
+		// A symlink here could point back to the system disk.
+		info, err := s.fsys.Lstat(sub)
+		if err != nil {
+			return fmt.Errorf("stat backup subdir: %w", err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("backup subdir %s: %w", sub, errNotDir)
+		}
 	}
 
 	return nil
@@ -409,6 +451,8 @@ func (s *Store) ensureStateDir() error {
 	if _, err := s.fsys.Stat(s.cfg.StateDir); err == nil {
 		return nil
 	}
+	// Only the immediate parent is fsynced; deeper new levels are assumed
+	// to exist already (the systemd StateDirectory does).
 	if err := s.fsys.MkdirAll(s.cfg.StateDir, dirPerm); err != nil {
 		return fmt.Errorf("create state dir: %w", err)
 	}
@@ -564,9 +608,7 @@ func pick(primary, backup copyResult, log *slog.Logger) (dns.State, bool, bool) 
 	}
 }
 
-func sameServers(a, b dns.State) bool { return slices.Equal(a.Servers, b.Servers) }
-
 func sameState(a, b dns.State) bool {
 	return a.Generation == b.Generation && a.NodeID == b.NodeID &&
-		a.UpdatedAt.Equal(b.UpdatedAt) && sameServers(a, b)
+		a.UpdatedAt.Equal(b.UpdatedAt) && slices.Equal(a.Servers, b.Servers)
 }

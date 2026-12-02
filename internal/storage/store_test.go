@@ -157,6 +157,11 @@ func corruptFiles(t *testing.T, path string) []string {
 	return m
 }
 
+// ioErr is an I/O error as the os package reports it.
+func ioErr(errno syscall.Errno) error {
+	return &os.PathError{Op: "open", Path: "state.json", Err: errno}
+}
+
 // newerSchemaDoc is a copy written by a future dnsmgr.
 var newerSchemaDoc = []byte(`{"schema_version": 2, "generation": 99}` + "\n")
 
@@ -372,7 +377,7 @@ func TestStore_Load(t *testing.T) {
 // with no valid one. Nothing is renamed or overwritten.
 func TestStore_Load_refuses(t *testing.T) {
 	t.Parallel()
-	eio := &os.PathError{Op: "read", Err: syscall.EIO}
+	eio := ioErr(syscall.EIO)
 	tests := []struct {
 		name   string
 		damage func(t *testing.T, e *env)
@@ -415,11 +420,15 @@ func TestStore_Load_refuses(t *testing.T) {
 			save(t, e.store(), dns.State{}, srvA)
 			tt.damage(t, e)
 			before := readBytes(t, e.primary())
+			beforeBackup, _ := os.ReadFile(e.backup())
 
 			_, err := e.store().Load(t.Context())
 
 			require.Error(t, err)
 			assert.Equal(t, before, readBytes(t, e.primary()))
+			if beforeBackup != nil {
+				assert.Equal(t, beforeBackup, readBytes(t, e.backup()))
+			}
 			assert.Empty(t, corruptFiles(t, e.primary()))
 			assert.Empty(t, corruptFiles(t, e.backup()))
 		})
@@ -439,7 +448,7 @@ func TestStore_Load_unreadableCopy(t *testing.T) {
 			gen1Bytes := readBytes(t, e.primary())
 			gen2 := save(t, s, gen1, srvA, srvB)
 			writeBytes(t, e.primary(), gen1Bytes)
-			e.fsys.FailPath(op, e.primary(), 1, &os.PathError{Op: "read", Err: syscall.EIO})
+			e.fsys.FailPath(op, e.primary(), 1, ioErr(syscall.EIO))
 
 			st := e.load(t)
 
@@ -448,6 +457,123 @@ func TestStore_Load_unreadableCopy(t *testing.T) {
 			assert.Empty(t, corruptFiles(t, e.primary()))
 		})
 	}
+}
+
+// REQ-5: a backup that can be read but not written is used for recovery
+// and left as it is.
+func TestStore_Load_backupReadOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.store()
+	gen1 := save(t, s, dns.State{}, srvA)
+	gen1Bytes := readBytes(t, e.backup())
+	gen2 := save(t, s, gen1, srvA, srvB)
+	writeBytes(t, e.backup(), gen1Bytes) // stale
+	e.fsys.FailPath(atomicwritetest.OpCreateTemp, e.backupSub(), 1, syscall.EROFS)
+
+	st := e.load(t)
+
+	assert.Equal(t, gen2, st)
+	assert.Equal(t, gen1Bytes, readBytes(t, e.backup()), "a read-only backup must not be healed")
+}
+
+// REQ-5: a copy that could not be read at Load is not replaced by the next
+// write either: it may hold a newer generation.
+func TestStore_Save_primaryUnreadable(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.store()
+	gen1 := save(t, s, dns.State{}, srvA)
+	gen1Bytes := readBytes(t, e.backup())
+	save(t, s, gen1, srvA, srvB)
+	primaryBytes := readBytes(t, e.primary())
+	writeBytes(t, e.backup(), gen1Bytes) // backup behind, e.g. after a compensation
+	eio := ioErr(syscall.EIO)
+	e.fsys.FailPath(atomicwritetest.OpOpen, e.primary(), 1, eio).
+		FailPath(atomicwritetest.OpOpen, e.primary(), 2, eio)
+
+	s = e.store()
+	cur, err := s.Load(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), cur.Generation)
+	_, err = s.Save(t.Context(), cur, []netip.Addr{srvC})
+
+	require.Error(t, err)
+	assert.Equal(t, primaryBytes, readBytes(t, e.primary()))
+	assert.Equal(t, gen1Bytes, readBytes(t, e.backup()))
+}
+
+// REQ-5: a damaged or conflicting copy found right before a write is set
+// aside, then both copies get the new generation.
+func TestStore_Save_suspectCopy(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		damage func(t *testing.T, e *env) string
+	}{
+		{
+			name: "backup_invalid",
+			damage: func(t *testing.T, e *env) string {
+				t.Helper()
+				writeBytes(t, e.backup(), []byte("garbage"))
+
+				return e.backup()
+			},
+		},
+		{
+			name: "primary_invalid",
+			damage: func(t *testing.T, e *env) string {
+				t.Helper()
+				writeBytes(t, e.primary(), []byte("garbage"))
+
+				return e.primary()
+			},
+		},
+		{
+			name: "backup_conflict",
+			damage: func(t *testing.T, e *env) string {
+				t.Helper()
+				other := newEnv(t)
+				save(t, other.store(), dns.State{}, srvC)
+				writeBytes(t, e.backup(), readBytes(t, other.backup()))
+
+				return e.backup()
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			s := e.store()
+			cur := save(t, s, dns.State{}, srvA)
+			aside := tt.damage(t, e)
+
+			st := save(t, s, cur, srvB)
+
+			assert.Equal(t, uint64(2), st.Generation)
+			assert.Len(t, corruptFiles(t, aside), 1)
+			e.assertCopiesEqual(t)
+		})
+	}
+}
+
+// REQ-6: with backup.required=false an unreadable backup copy is left
+// alone and the primary is still written.
+func TestStore_Save_optionalBackupUnreadable(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.cfg.BackupRequired = false
+	s := e.store()
+	cur := save(t, s, dns.State{}, srvA)
+	before := readBytes(t, e.backup())
+	e.fsys.FailPath(atomicwritetest.OpOpen, e.backup(), 1, ioErr(syscall.EACCES))
+
+	st, err := s.Save(t.Context(), cur, []netip.Addr{srvB})
+
+	require.NoError(t, err)
+	assert.Equal(t, uint64(2), st.Generation)
+	assert.Equal(t, before, readBytes(t, e.backup()))
 }
 
 // REQ-5: a crash at any point of a write leaves a layout from which the
@@ -536,6 +662,7 @@ func TestStore_Save_backupAhead(t *testing.T) {
 	s = e.store()
 	_, err := s.Save(t.Context(), empty, []netip.Addr{srvC})
 	require.ErrorIs(t, err, dns.ErrStateCorrupted)
+	assert.NoFileExists(t, e.primary(), "a rejected write must not touch the primary")
 	require.ErrorIs(t, s.HealBackup(t.Context(), empty), dns.ErrStateCorrupted)
 	assert.Equal(t, backupBytes, readBytes(t, e.backup()))
 
@@ -566,7 +693,7 @@ func TestStore_Save_backupUnreadable(t *testing.T) {
 	s := e.store()
 	cur := save(t, s, dns.State{}, srvA)
 	before := readBytes(t, e.primary())
-	e.fsys.FailPath(atomicwritetest.OpOpen, e.backup(), 1, &os.PathError{Op: "open", Err: syscall.EACCES})
+	e.fsys.FailPath(atomicwritetest.OpOpen, e.backup(), 1, ioErr(syscall.EACCES))
 
 	st, err := s.Save(t.Context(), cur, []netip.Addr{srvB})
 
@@ -733,6 +860,7 @@ func TestStore_Save_primaryNotDurable(t *testing.T) {
 	st, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
 
 	require.ErrorIs(t, err, atomicwrite.ErrNotDurable)
+	require.NotErrorIs(t, err, dns.ErrBackupUnavailable, "maps to a plain Internal error")
 	assert.Equal(t, uint64(3), st.Generation)
 	assert.Equal(t, []netip.Addr{srvA}, st.Servers)
 	assert.Equal(t, st, e.load(t))
@@ -810,6 +938,19 @@ func TestStore_Available(t *testing.T) {
 			name: "read_only", wantErr: true,
 			setup: func(_ *testing.T, e *env) {
 				e.fsys.FailPath(atomicwritetest.OpCreateTemp, e.backupSub(), 1, syscall.EROFS)
+			},
+		},
+		{
+			name: "subdir_symlink", wantErr: true,
+			setup: func(t *testing.T, e *env) {
+				t.Helper()
+				require.NoError(t, os.Symlink(t.TempDir(), e.backupSub()))
+			},
+		},
+		{
+			name: "subdir_sync_fails", wantErr: true,
+			setup: func(_ *testing.T, e *env) {
+				e.fsys.FailPath(atomicwritetest.OpSyncDir, e.cfg.BackupDir, 1, errInjected)
 			},
 		},
 		{
@@ -899,7 +1040,7 @@ func TestStore_HealBackup(t *testing.T) {
 		t.Parallel()
 		e, s, cur, gen1 := setup(t)
 		writeBytes(t, e.backup(), gen1)
-		e.fsys.FailPath(atomicwritetest.OpOpen, e.backup(), 1, &os.PathError{Op: "open", Err: syscall.EIO})
+		e.fsys.FailPath(atomicwritetest.OpOpen, e.backup(), 1, ioErr(syscall.EIO))
 
 		require.ErrorIs(t, s.HealBackup(t.Context(), cur), dns.ErrBackupUnavailable)
 
