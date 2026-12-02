@@ -1,0 +1,17 @@
+version: v2
+clean: true
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/yadro/dnsmgr/gen/proto
+  disable:
+    - module: buf.build/bufbuild/protovalidate
+plugins:
+  # Local plugins from PATH (make check-deps); CI pins their versions.
+  - local: protoc-gen-go
+    out: ../../gen/proto
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: ../../gen/proto
+    opt: paths=source_relative

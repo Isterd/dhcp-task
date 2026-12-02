@@ -1,0 +1,13 @@
+version: v2
+modules:
+  - path: .
+deps:
+  - buf.build/bufbuild/protovalidate
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE
+# Enable in CI once the API is released:
+#   buf breaking api/proto --against '.git#branch=main,subdir=api/proto'

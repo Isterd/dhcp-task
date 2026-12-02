@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package dnsmgr.v1;
+
+import "dnsmgr/v1/types.proto";
+import "google/protobuf/timestamp.proto";
+
+// Чтение настроек DNS. Доступно и тогда, когда запись невозможна
+// (например, недоступен резервный диск).
+service DnsReadService {
+  // Возвращает desired, перечитанные на этот вызов nameserver'ы из
+  // resolv.conf (applied) и статус синхронизации.
+  rpc ListServers(ListServersRequest) returns (ListServersResponse);
+}
+
+// Запрос списка серверов.
+message ListServersRequest {}
+
+// Текущее состояние DNS на узле.
+message ListServersResponse {
+  // Желаемый список серверов (хранится сервисом), в порядке опроса.
+  repeated DnsServer desired = 1;
+  // Валидные nameserver'ы из resolv.conf в порядке файла, прочитанные
+  // на этот запрос; включая адреса после третьего, которые glibc игнорирует.
+  repeated DnsServer applied = 2;
+  // Статус синхронизации.
+  SyncStatus status = 3;
+  // Человекочитаемая причина статуса; пусто при IN_SYNC без замечаний.
+  string status_reason = 4;
+  // Версия desired; 0 — desired ещё не задан.
+  uint64 generation = 5;
+  // Время последнего внешнего изменения resolv.conf с момента старта
+  // сервиса; не задано, если изменений не было.
+  google.protobuf.Timestamp last_external_change_at = 6;
+  // Время, когда был прочитан resolv.conf для этого ответа.
+  google.protobuf.Timestamp observed_at = 7;
+}
