@@ -90,6 +90,11 @@ check-fast: lint test #@makehelp Lint and test (used by the Claude Code Stop hoo
 .PHONY: check
 check: gogen-check lint test build #@makehelp Run everything before a commit
 
+.PHONY: diagrams
+diagrams: #@makehelp Render docs/specs/*/diagrams/*.puml to SVG (needs plantuml; not part of check)
+	@command -v plantuml >/dev/null 2>&1 || { echo "plantuml is required but not installed"; exit 1; }
+	plantuml -tsvg docs/specs/*/diagrams/*.puml
+
 .PHONY: run-local
 run-local: #@makehelp Run the server with ./.local/ paths
 	mkdir -p .local/etc .local/state .local/backup .local/run
