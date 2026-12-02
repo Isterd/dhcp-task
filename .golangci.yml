@@ -1,0 +1,152 @@
+# golangci-lint v2. Reasons for the configuration: .claude/skills/go-code-style.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: all
+  disable:
+    # Short names (r, w, ctx, ns, fd) are idiomatic in small scopes; the rule
+    # produces noise, not readability.
+    - varnamelen
+    # Named results are the idiomatic way to join a deferred Close error into
+    # the returned error (go-code-style §2); nakedret still bans naked returns.
+    - nonamedreturns
+    # Deprecated in v2.15; replaced by exhaustruct_v5.
+    - exhaustruct
+    # Generated proto structs, config structs with defaults and option structs
+    # are routinely initialised partially; forcing every field adds noise.
+    - exhaustruct_v5
+    # Deprecated in v2; replaced by wsl_v5.
+    - wsl
+    # Blank-line policy is covered by gofumpt + nlreturn + whitespace; wsl_v5
+    # adds many opinionated rules on top that churn diffs without finding bugs.
+    - wsl_v5
+    # Deprecated and module-level duplicates of depguard, which we configure
+    # below at package level.
+    - gomodguard
+    - gomodguard_v2
+    # `if err := f(); err != nil` is idiomatic Go and keeps err scoped.
+    - noinlineerr
+
+  settings:
+    wrapcheck:
+      # status.Error/Errorf already produce the final gRPC error.
+      ignore-package-globs:
+        - google.golang.org/grpc/status
+    nlreturn:
+      block-size: 2
+    nakedret:
+      max-func-lines: 0
+    godox:
+      keywords:
+        - BUG
+        - FIXME
+        - TODO
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    depguard:
+      # Mirrors the package boundary table in .claude/skills/go-code-style §1.
+      # Change both together.
+      rules:
+        # Every non-generated file: the explicit list of allowed modules.
+        allowed-modules:
+          list-mode: strict
+          files:
+            - $all
+          allow:
+            - $gostd
+            - github.com/yadro/dnsmgr
+            - google.golang.org/grpc
+            - google.golang.org/protobuf
+            - google.golang.org/genproto/googleapis/rpc
+            - buf.build/go/protovalidate
+            - github.com/spf13/cobra
+            - github.com/fsnotify/fsnotify
+            - golang.org/x/sync/errgroup
+            - github.com/stretchr/testify
+            - go.uber.org/goleak
+        # dnsctl is a separate utility: no server internals.
+        client:
+          list-mode: lax
+          files:
+            - "**/client/**"
+          deny:
+            - pkg: github.com/yadro/dnsmgr/internal
+              desc: client/ must not import server internal/ packages
+        # Generated proto types stay inside the transport boundary.
+        proto-boundary:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/handlers/grpc/**"
+            - "!**/client/internal/dnsclient/**"
+            - "!**/cmd/dnsmgrd/**"
+          deny:
+            - pkg: github.com/yadro/dnsmgr/gen
+              desc: proto types live only in internal/handlers/grpc, client/internal/dnsclient and cmd/dnsmgrd (config)
+        # The domain knows nothing about gRPC, files or fsnotify.
+        domain:
+          list-mode: strict
+          files:
+            - "**/internal/dns/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/yadro/dnsmgr/internal/dns
+        # Pure parser/renderer.
+        resolvconf:
+          list-mode: strict
+          files:
+            - "**/internal/resolvconf/**"
+            - "!$test"
+          allow:
+            - $gostd
+        atomicwrite:
+          list-mode: strict
+          files:
+            - "**/internal/fsutil/atomicwrite/**"
+            - "!$test"
+          allow:
+            - $gostd
+
+  exclusions:
+    generated: strict
+    paths:
+      - gen/
+    rules:
+      # Table-driven tests are long by nature; test fakes return ad-hoc errors;
+      # test-only flags such as -update are package-level by convention.
+      - path: _test\.go
+        linters:
+          - funlen
+          - dupl
+          - err113
+          - gochecknoglobals
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+    - gci
+  settings:
+    gofumpt:
+      module-path: github.com/yadro/dnsmgr
+      extra:
+        group-params: true
+        clothe-returns: true
+    goimports:
+      local-prefixes:
+        - github.com/yadro/dnsmgr
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/yadro/dnsmgr)
+  exclusions:
+    generated: strict
+    paths:
+      - gen/

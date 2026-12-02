@@ -1,0 +1,99 @@
+.DEFAULT_GOAL := help
+
+DIST_DIR ?= bin
+GO_PKGS ?= ./...
+TEST_COUNT ?= 1
+TEST_TIMEOUT ?= 10m
+TEST_ARGS ?= -race -count=$(TEST_COUNT) -timeout=$(TEST_TIMEOUT) -cover
+
+# All cmd/* binaries plus the CLI from client/
+CMDS ?= $(notdir $(wildcard cmd/*))
+
+.PHONY: help
+help: #@makehelp Show this help
+	@grep -E '^[a-zA-Z_-]+:.*#@makehelp' $(MAKEFILE_LIST) | \
+		awk -F ':.*#@makehelp ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+.PHONY: check-deps
+check-deps: #@makehelp Check that required tools are installed
+	@for t in go golangci-lint buf protoc-gen-go protoc-gen-go-grpc mockery jq; do \
+		command -v $$t >/dev/null 2>&1 || { echo "$$t is required but not installed"; exit 1; }; \
+	done
+
+.PHONY: gomod
+gomod: #@makehelp Tidy and download go module dependencies
+	@echo "⇒ Tidy requirements"
+	@go mod tidy
+	@echo "⇒ OK"
+
+.PHONY: fmts
+fmts: #@makehelp Format .go files
+	@echo "⇒ Format code"
+	golangci-lint fmt $(GO_PKGS)
+	@echo "⇒ OK"
+
+.PHONY: lint
+lint: #@makehelp Run golangci-lint, buf lint and shellcheck
+	@echo "⇒ Run golangci-lint"
+	golangci-lint run $(GO_PKGS)
+	@if [ -d api/proto ]; then echo "⇒ Run buf lint"; cd api/proto && buf lint; fi
+	@if command -v shellcheck >/dev/null 2>&1 && ls .claude/hooks/*.sh >/dev/null 2>&1; then echo "⇒ Run shellcheck"; shellcheck .claude/hooks/*.sh; fi
+	@echo "⇒ OK"
+
+.PHONY: test
+test: #@makehelp Run unit tests in $(GO_PKGS). Example GO_PKGS=./internal/storage/...
+	@echo "⇒ Run go test"
+	go test $(TEST_ARGS) $(GO_PKGS)
+	@echo "⇒ OK"
+
+.PHONY: cover
+cover: #@makehelp Run tests and produce coverage.html
+	@echo "⇒ Run go test with coverage output"
+	go test -race -count=$(TEST_COUNT) -coverpkg=./... -coverprofile=coverage.txt $(GO_PKGS)
+	@go tool cover -html=coverage.txt -o coverage.html
+	@echo "⇒ See detailed report in coverage.html"
+
+.PHONY: gogen
+gogen: #@makehelp Run go generate (buf, mockery)
+	@echo "⇒ Generate code"
+	go generate $(GO_PKGS)
+	@echo "⇒ OK"
+
+.PHONY: gogen-check
+gogen-check: gogen #@makehelp Fail if generated code is not committed/staged
+	@echo "⇒ Check generated code"
+	@git diff --exit-code -- gen/ '*mock_*_test.go' || { echo "generated code is out of date, run 'make gogen'"; exit 1; }
+	@echo "⇒ OK"
+
+.PHONY: clean-gen
+clean-gen: #@makehelp Delete all generated files
+	rm -rf gen
+
+.PHONY: build
+build: $(CMDS) dnsctl #@makehelp Build binaries
+
+.PHONY: $(CMDS)
+$(CMDS):
+	@echo "⇒ Building $@"
+	go build -o $(DIST_DIR)/$@ ./cmd/$@
+	@echo "⇒ OK"
+
+.PHONY: dnsctl
+dnsctl:
+	@echo "⇒ Building $@"
+	go build -o $(DIST_DIR)/$@ ./client
+	@echo "⇒ OK"
+
+.PHONY: check-fast
+check-fast: lint test #@makehelp Lint and test (used by the Claude Code Stop hook)
+
+.PHONY: check
+check: gogen-check lint test build #@makehelp Run everything before a commit
+
+.PHONY: run-local
+run-local: #@makehelp Run the server with ./.local/ paths
+	mkdir -p .local/etc .local/state .local/backup .local/run
+
+.PHONY: clean
+clean: #@makehelp Clean build artifacts
+	rm -rf $(DIST_DIR) coverage.txt coverage.html .local

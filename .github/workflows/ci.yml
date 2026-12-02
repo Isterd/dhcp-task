@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Tool versions used by CI. Locally the same tools come from PATH
+# (`make check-deps`).
+env:
+  GOLANGCI_LINT_VERSION: v2.15.0
+  BUF_VERSION: v1.75.0
+  PROTOC_GEN_GO_VERSION: v1.36.12
+  PROTOC_GEN_GO_GRPC_VERSION: v1.6.2
+  MOCKERY_VERSION: v3.9.2
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          # go.sum appears with the first dependency; go.mod alone until then.
+          cache-dependency-path: go.*
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          install-only: true
+      - name: install tools
+        run: |
+          go install github.com/bufbuild/buf/cmd/buf@"$BUF_VERSION"
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@"$PROTOC_GEN_GO_VERSION"
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@"$PROTOC_GEN_GO_GRPC_VERSION"
+          go install github.com/vektra/mockery/v3@"$MOCKERY_VERSION"
+      # shellcheck and jq are preinstalled on ubuntu-latest.
+      - run: make check-deps
+      - run: make check
+

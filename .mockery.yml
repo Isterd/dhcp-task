@@ -1,0 +1,20 @@
+# mockery v3. Mocks are generated next to the consumer that declares the
+# interface, into its external _test package, as mock_<Interface>_test.go.
+# guard-paths.sh and `make gogen-check` rely on that file name.
+# `make gogen` runs only `go generate`: when the first package is added below,
+# add a `//go:generate mockery` directive (e.g. next to api/proto/generate.go).
+# Policy (fakes vs mocks): .claude/skills/go-testing §3.
+all: false
+dir: "{{.InterfaceDir}}"
+filename: "mock_{{.InterfaceName}}_test.go"
+pkgname: "{{.SrcPackageName}}_test"
+structname: "Mock{{.InterfaceName}}"
+template: testify
+formatter: goimports
+force-file-write: true
+packages: {}
+# Example:
+# packages:
+#   github.com/yadro/dnsmgr/internal/reconciler:
+#     interfaces:
+#       Applier: {}
