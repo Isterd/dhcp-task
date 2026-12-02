@@ -274,7 +274,8 @@ func TestWriter_Replace_newFileNoChown(t *testing.T) {
 	assert.Empty(t, fsys.Chowns())
 }
 
-// REQ-9: the in-place write never writes through a symlink.
+// REQ-9: the in-place write never writes through a symlink, whether it
+// exists up front or appears after the check (O_NOFOLLOW).
 func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -284,9 +285,28 @@ func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	require.NoError(t, os.Symlink(target, link))
 
 	err := atomicwrite.New(atomicwrite.OS{}).WriteInPlace(link, []byte("ours\n"), 0o644)
+	require.ErrorIs(t, err, atomicwrite.ErrNotRegular)
 
+	// The symlink appears between the check and the open.
+	race := filepath.Join(dir, "racy.conf")
+	fsys := atomicwritetest.New(atomicwrite.OS{}).
+		FailPath(atomicwritetest.OpLstat, race, 1, os.ErrNotExist)
+	require.NoError(t, os.Symlink(target, race))
+	err = atomicwrite.New(fsys).WriteInPlace(race, []byte("ours\n"), 0o644)
 	require.ErrorIs(t, err, syscall.ELOOP)
+
 	assert.Equal(t, "owned by someone else\n", readFile(t, target))
+}
+
+// REQ-10: a FIFO at the path is refused instead of blocking the open.
+func TestWriter_WriteInPlace_fifo(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	require.NoError(t, syscall.Mkfifo(path, 0o644))
+
+	err := atomicwrite.New(atomicwrite.OS{}).WriteInPlace(path, []byte("x\n"), 0o644)
+
+	require.ErrorIs(t, err, atomicwrite.ErrNotRegular)
 }
 
 // REQ-10: write and sync failures of the in-place path are reported.

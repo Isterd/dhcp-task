@@ -71,37 +71,25 @@ func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error)
 
 // WriteInPlace truncates path and writes data with a single write call.
 //
-// It never follows a symlink at path. Readers may observe an empty or partial
+// It refuses a target that is not a regular file (ErrNotRegular) and never
+// follows a symlink at path. Readers may observe an empty or partial
 // file while it runs; use it only where Replace cannot work (bind mounts).
 // A missing target is created with perm.
 func (w *Writer) WriteInPlace(path string, data []byte, perm fs.FileMode) error {
-	_, statErr := w.fsys.Lstat(path)
+	info, statErr := w.fsys.Lstat(path)
 	created := errors.Is(statErr, fs.ErrNotExist)
+	if statErr == nil && !info.Mode().IsRegular() {
+		// A FIFO would block the open; a symlink belongs to someone else.
+		// O_NOFOLLOW below still guards the race with a new symlink.
+		return fmt.Errorf("write %s in place (%s): %w", path, info.Mode().Type(), ErrNotRegular)
+	}
 
 	f, err := w.fsys.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, perm)
 	if err != nil {
 		return fmt.Errorf("open %s for in-place write: %w", path, err)
 	}
-	fail := func(step string, err error) error {
-		// The step already failed; the close error adds nothing.
-		_ = f.Close()
-
-		return fmt.Errorf("%s %s: %w", step, path, err)
-	}
-	if err := writeAll(f, data); err != nil {
-		return fail("write", err)
-	}
-	if created {
-		// OpenFile applies the umask; a new file must get exactly perm.
-		if err := f.Chmod(perm); err != nil {
-			return fail("chmod", err)
-		}
-	}
-	if err := f.Sync(); err != nil {
-		return fail("sync", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", path, err)
+	if err := fillInPlace(f, data, perm, created); err != nil {
+		return err
 	}
 	if created {
 		if err := w.fsys.SyncDir(filepath.Dir(path)); err != nil {
@@ -199,6 +187,35 @@ func fillTemp(tmp File, data []byte, mode fs.FileMode, owner *fileOwner) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// fillInPlace writes data to an opened target, sets perm if it was just
+// created, fsyncs and closes it.
+func fillInPlace(f File, data []byte, perm fs.FileMode, created bool) error {
+	path := f.Name()
+	fail := func(step string, err error) error {
+		// The step already failed; the close error adds nothing.
+		_ = f.Close()
+
+		return fmt.Errorf("%s %s: %w", step, path, err)
+	}
+	if err := writeAll(f, data); err != nil {
+		return fail("write", err)
+	}
+	if created {
+		// OpenFile applies the umask; a new file must get exactly perm.
+		if err := f.Chmod(perm); err != nil {
+			return fail("chmod", err)
+		}
+	}
+	if err := f.Sync(); err != nil {
+		return fail("sync", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", path, err)
 	}
 
 	return nil

@@ -60,10 +60,10 @@ type rule struct {
 //
 // Every call is matched against the name it works on: the file or directory
 // argument, the new path for Rename, the directory for CreateTemp and the
-// file's own name for operations on an open file. FailPath(op, prefix, n,
-// err) makes the n-th (1-based) call of op whose name starts with prefix,
-// counted from the moment the rule is added, return err; Fail is FailPath
-// with an empty prefix. It is safe for concurrent use.
+// file's own name for operations on an open file. FailPath(op, path, n,
+// err) makes the n-th (1-based) call of op on path or anything below it
+// (path + "/..."), counted from the moment the rule is added, return err;
+// Fail matches every name. It is safe for concurrent use.
 type FaultFS struct {
 	base Base
 
@@ -240,7 +240,7 @@ func (f *FaultFS) hit(op Op, name string) error {
 	// Every matching rule sees the call, even when an earlier one fires.
 	var err error
 	for _, r := range f.rules {
-		if r.op != op || !strings.HasPrefix(name, r.prefix) {
+		if r.op != op || !under(name, r.prefix) {
 			continue
 		}
 		r.seen++
@@ -250,6 +250,11 @@ func (f *FaultFS) hit(op Op, name string) error {
 	}
 
 	return err
+}
+
+// under reports whether name is path itself or inside it; "" matches all.
+func under(name, path string) bool {
+	return path == "" || name == path || strings.HasPrefix(name, strings.TrimSuffix(path, "/")+"/")
 }
 
 func (f *FaultFS) isShort() bool {
