@@ -32,6 +32,15 @@ linters:
     - noinlineerr
 
   settings:
+    ireturn:
+      allow:
+        - anon
+        - error
+        - empty
+        - stdlib
+        - generic
+        # The file-system abstraction for fault injection returns its File.
+        - github.com/yadro/dnsmgr/internal/fsutil/atomicwrite.File
     wrapcheck:
       # status.Error/Errorf already produce the final gRPC error.
       ignore-package-globs:
@@ -112,6 +121,8 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            # atomicwritetest wraps the package's own FS for fault injection.
+            - github.com/yadro/dnsmgr/internal/fsutil/atomicwrite
 
   exclusions:
     generated: strict
