@@ -1,0 +1,4 @@
+search example.com
+options rotate
+nameserver 192.0.2.1
+nameserver 2001:db8::53

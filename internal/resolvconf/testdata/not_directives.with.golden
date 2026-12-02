@@ -1,0 +1,6 @@
+ nameserver 10.0.0.1
+nameservers 10.0.0.2
+#nameserver 10.0.0.3
+NAMESERVER 10.0.0.4
+nameserver 192.0.2.1
+nameserver 2001:db8::53

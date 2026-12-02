@@ -1,0 +1,4 @@
+search example.com
+nameserver 192.0.2.1
+nameserver 2001:db8::53
+options edns0

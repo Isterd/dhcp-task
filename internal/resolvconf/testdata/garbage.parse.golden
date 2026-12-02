@@ -1,0 +1,5 @@
+nameserver 10.0.0.53
+nameserver 10.0.0.55
+malformed line 1 "dns.example.com": not an IP address
+malformed line 4 "": no address
+malformed line 5 "10.0.0.54#comment": not an IP address

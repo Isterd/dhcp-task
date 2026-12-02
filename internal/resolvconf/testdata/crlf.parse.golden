@@ -1,0 +1,1 @@
+malformed line 2 "10.0.0.53\r": carriage return in value (CRLF line), glibc ignores it

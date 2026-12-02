@@ -1,0 +1,5 @@
+search example.com corp.example.com
+options ndots:2 timeout:1 rotate
+nameserver 192.0.2.1
+nameserver 2001:db8::53
+domain example.com
