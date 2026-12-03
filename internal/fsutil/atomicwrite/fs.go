@@ -14,6 +14,7 @@ type File interface {
 	Chown(uid, gid int) error
 	Sync() error
 	Close() error
+	Stat() (fs.FileInfo, error)
 }
 
 // FS is the file system the writer works on. OS is the production

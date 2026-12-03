@@ -84,9 +84,21 @@ func (w *Writer) WriteInPlace(path string, data []byte, perm fs.FileMode) error 
 		return fmt.Errorf("write %s in place (%s): %w", path, info.Mode().Type(), ErrNotRegular)
 	}
 
-	f, err := w.fsys.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, perm)
+	// O_NONBLOCK: a FIFO swapped in after Lstat fails the open (ENXIO)
+	// instead of blocking it; the type is then checked on the descriptor.
+	// O_TRUNC does not apply to a FIFO, so nothing is lost before the check.
+	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	f, err := w.fsys.OpenFile(path, flags, perm)
 	if err != nil {
 		return fmt.Errorf("open %s for in-place write: %w", path, err)
+	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		_ = f.Close()
+		if err != nil {
+			return fmt.Errorf("stat %s: %w", path, err)
+		}
+
+		return fmt.Errorf("write %s in place (%s): %w", path, st.Mode().Type(), ErrNotRegular)
 	}
 	if err := fillInPlace(f, data, perm, created); err != nil {
 		return err

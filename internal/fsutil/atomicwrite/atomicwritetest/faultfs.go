@@ -75,6 +75,7 @@ type FaultFS struct {
 	rules      []*rule
 	shortWrite bool
 	chowns     []Owner
+	readFlags  []int
 }
 
 // New wraps base; pass atomicwrite.OS{} to work on t.TempDir().
@@ -199,8 +200,19 @@ func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	return f.base.MkdirAll(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
+// ReadFlags returns the flag argument of every OpenRead call, in order.
+func (f *FaultFS) ReadFlags() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]int(nil), f.readFlags...)
+}
+
 // OpenRead implements Base; it counts as OpOpen, and reads as OpRead.
 func (f *FaultFS) OpenRead(name string, flag int) (fs.File, error) {
+	f.mu.Lock()
+	f.readFlags = append(f.readFlags, flag)
+	f.mu.Unlock()
 	if err := f.hit(OpOpen, name); err != nil {
 		return nil, err
 	}

@@ -298,6 +298,19 @@ func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	assert.Equal(t, "owned by someone else\n", readFile(t, target))
 }
 
+// REQ-10: a FIFO swapped in after the Lstat check does not block the open
+// either (O_NONBLOCK): it fails, and nothing is written.
+func TestWriter_WriteInPlace_fifoRace(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	require.NoError(t, syscall.Mkfifo(path, 0o644))
+	fsys := atomicwritetest.New(atomicwrite.OS{}).FailPath(atomicwritetest.OpLstat, path, 1, os.ErrNotExist)
+
+	err := atomicwrite.New(fsys).WriteInPlace(path, []byte("x\n"), 0o644)
+
+	require.ErrorIs(t, err, syscall.ENXIO, "no reader: the non-blocking open fails")
+}
+
 // REQ-10: a FIFO at the path is refused instead of blocking the open.
 func TestWriter_WriteInPlace_fifo(t *testing.T) {
 	t.Parallel()
