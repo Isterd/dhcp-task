@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -395,6 +396,23 @@ func TestReconciler_generationZero(t *testing.T) {
 	})
 }
 
+// REQ-11: an empty desired (a rolled-back bootstrap import looks the same)
+// never wipes the servers DHCP put in the file, even under enforce.
+func TestReconciler_neverWipes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		wipe := external(obs(dns.StatusDrifted, 2))
+		wipe.Applied = []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+		svc := &fakeService{observed: wipe}
+		h := run(t, reconciler.PolicyEnforce, svc)
+		h.signal()
+
+		time.Sleep(time.Hour)
+
+		assert.Empty(t, svc.reapplies())
+	})
+}
+
 // REQ-9: a file owned by another subsystem is never reapplied, not under
 // enforce, not for a pending apply of ours, not at startup.
 func TestReconciler_symlink(t *testing.T) {
@@ -493,6 +511,12 @@ func TestReconciler_startWithDrift(t *testing.T) {
 		{name: "missing_file", obs: dns.Observation{Status: dns.StatusUnknown, Desired: dns.State{Generation: 3}}, want: 1},
 		{name: "generation_zero_missing", obs: dns.Observation{Status: dns.StatusUnknown}, want: 0},
 		{name: "unmanaged_enforce", obs: obs(dns.StatusUnmanaged, 3), want: 0},
+		{name: "empty_desired_over_servers", obs: func() dns.Observation {
+			o := obs(dns.StatusDrifted, 2)
+			o.Applied = []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+
+			return o
+		}(), want: 0},
 		{name: "own_content", obs: func() dns.Observation {
 			o := obs(dns.StatusDrifted, 1)
 			o.OwnContent = true

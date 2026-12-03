@@ -253,6 +253,13 @@ func (l *loop) checkWrites(ctx context.Context) {
 	l.r.health.SetWriteServing(serving)
 }
 
+// An empty desired over a file with servers is never applied automatically:
+// on disk it looks the same as a rolled-back bootstrap import, and wiping
+// all DNS takes an explicit remove.
 func drifted(obs dns.Observation) bool {
+	if len(obs.Desired.Servers) == 0 && len(obs.Applied) > 0 {
+		return false
+	}
+
 	return obs.Status == dns.StatusDrifted || (obs.Status == dns.StatusUnknown && !obs.FileExists)
 }
