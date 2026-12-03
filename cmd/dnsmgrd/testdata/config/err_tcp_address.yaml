@@ -1,0 +1,4 @@
+backup:
+  dir: /mnt/backup
+listen:
+  tcp_address: "nohost"

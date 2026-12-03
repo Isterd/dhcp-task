@@ -1,0 +1,3 @@
+backup:
+  dir: /mnt/backup
+node_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

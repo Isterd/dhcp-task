@@ -1,0 +1,22 @@
+# dnsmgrd: пример конфигурации для продакшна. Ключ без значения берёт дефолт.
+node_id: ""                      # по умолчанию hostname
+max_servers: 3                   # 1..3
+resolv_conf_path: /etc/resolv.conf
+apply_mode: auto                 # auto | rename | inplace
+bootstrap_from_resolv_conf: false
+state_dir: /var/lib/dnsmgr
+backup:
+  dir: /mnt/backup               # обязательно: точка монтирования резервного диска
+  required: true
+  require_mountpoint: true
+drift_policy: report             # report | enforce
+debounce: 0.2s
+rescan_interval: 30s
+listen:
+  unix_socket: /run/dnsmgr/grpc.sock
+  unix_socket_mode: "0600"
+  tcp_address: ""                # пусто — TCP выключен
+  reflection: false
+log:
+  level: info                    # debug | info | warn | error
+  format: text                   # text | json

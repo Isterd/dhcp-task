@@ -1,0 +1,13 @@
+# make run-local: все пути внутри ./.local/, системные файлы не трогаются.
+node_id: local
+resolv_conf_path: .local/etc/resolv.conf
+state_dir: .local/state
+backup:
+  dir: .local/backup
+  require_mountpoint: false
+drift_policy: report
+listen:
+  unix_socket: .local/run/grpc.sock
+  reflection: true
+log:
+  level: debug

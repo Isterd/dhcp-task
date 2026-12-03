@@ -1,0 +1,4 @@
+backup:
+  dir: /mnt/backup
+listen:
+  unix_socket_mode: "rw"
