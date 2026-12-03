@@ -25,7 +25,8 @@ func New(f *resolvfile.File) File { return File{f: f} }
 func (a File) Read(ctx context.Context) (dns.FileSnapshot, error) {
 	snap, err := a.f.Read(ctx)
 	if err != nil {
-		return dns.FileSnapshot{}, fmt.Errorf("read resolv.conf: %w", err)
+		// Keep the link flag: an unreadable link target is still not ours.
+		return dns.FileSnapshot{Symlink: snap.Symlink, Target: snap.Target}, fmt.Errorf("read resolv.conf: %w", err)
 	}
 	out := dns.FileSnapshot{
 		Exists:      snap.Exists,

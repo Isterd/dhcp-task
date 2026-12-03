@@ -42,7 +42,10 @@ type Observation struct {
 	Reason  string
 	// FileExists is false only when there is no file; an unreadable file is
 	// StatusUnknown with FileExists true and must not be overwritten.
-	FileExists           bool
+	FileExists bool
+	// OwnContent: the file is exactly what the service last wrote or
+	// accepted (bootstrap), so a drift in it is no unfinished apply.
+	OwnContent           bool
 	ApplyPending         bool
 	ExternalChange       bool
 	LastExternalChangeAt time.Time
@@ -57,7 +60,7 @@ func classify(desired State, snap FileSnapshot, readErr error, applyPending bool
 		Desired: desired.Clone(), Applied: snap.Nameservers, FileExists: snap.Exists, ApplyPending: applyPending,
 	}
 	switch {
-	case readErr == nil && snap.Symlink:
+	case snap.Symlink:
 		o.Status = StatusUnmanaged
 		o.Reason = fmt.Sprintf("resolv.conf is a symlink to %s; likely %s", snap.Target, owner(snap.Target))
 	case readErr != nil:

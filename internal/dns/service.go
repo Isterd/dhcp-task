@@ -190,23 +190,27 @@ func (s *Service) Bootstrap(ctx context.Context) {
 	}
 
 	st, err := s.store.Save(context.WithoutCancel(ctx), s.state, servers)
-	if err != nil {
-		s.log.Warn("bootstrap import not saved, starting without desired", "err", err)
-		if errors.Is(err, ErrStateCorrupted) {
-			s.corrupted = true
+	if errors.Is(err, ErrStateCorrupted) {
+		s.corrupted = true
+		s.log.Warn("bootstrap import not saved, state corrupted", "err", err)
 
-			return
-		}
-	}
-	s.state = st
-	if st.Generation == 0 {
 		return
 	}
-	s.log.Info("bootstrapped desired servers from resolv.conf", "servers", list(st.Servers), "generation", st.Generation)
-	s.record(snap)
-	if classify(s.state, snap, nil, false, "").Status == StatusInSync {
-		s.ourHash = snap.Fingerprint
+	s.state = st
+	switch {
+	case st.Generation == 0:
+		s.log.Warn("bootstrap import not saved, starting without desired", "err", err)
+
+		return
+	case err != nil:
+		s.log.Warn("bootstrap import rolled back", "generation", st.Generation, "err", err)
+	default:
+		s.log.Info("bootstrapped desired servers from resolv.conf", "servers", list(st.Servers), "generation", st.Generation)
 	}
+	// The file was imported, not written: accept it as our content, so the
+	// startup apply-once does not rewrite it (REQ-11).
+	s.record(snap)
+	s.ourHash = snap.Fingerprint
 }
 
 func (s *Service) importable(ctx context.Context) (FileSnapshot, []netip.Addr, bool) {
@@ -244,12 +248,15 @@ func (s *Service) write(ctx context.Context, raw []string, mutate mutation) (Obs
 
 	snap, err := s.file.Read(ctx)
 	switch {
-	case err == nil && snap.Symlink:
+	case snap.Symlink:
 		return Observation{}, fmt.Errorf("%s: %w", snap.Target, ErrResolvConfUnmanaged)
 	case err == nil:
 		// An external change still in the debounce window is recorded
 		// before we overwrite it.
 		s.record(snap)
+	}
+	if err := ctx.Err(); err != nil {
+		return Observation{}, fmt.Errorf("before persist: %w", err)
 	}
 
 	// From here on the protocol runs to the end even if the client leaves.
@@ -285,7 +292,14 @@ func (s *Service) prepare(raw []string, mutate mutation) ([]netip.Addr, error) {
 	if s.corrupted {
 		return nil, ErrStateCorrupted
 	}
+	if len(raw) == 0 {
+		return nil, ErrNoServers
+	}
 	req, err := parseServers(raw)
+	if err != nil {
+		return nil, err
+	}
+	next, err := mutate(s.state.Servers, req)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +309,7 @@ func (s *Service) prepare(raw []string, mutate mutation) ([]netip.Addr, error) {
 		}
 	}
 
-	return mutate(s.state.Servers, req)
+	return next, nil
 }
 
 // apply writes desired over snap; on success our write becomes the seen
@@ -346,6 +360,7 @@ func (s *Service) record(snap FileSnapshot) bool {
 func (s *Service) result(snap FileSnapshot, readErr error) Observation {
 	o := classify(s.state, snap, readErr, s.applyPending, s.applyErr)
 	o.LastExternalChangeAt, o.ObservedAt = s.lastExternal, s.now()
+	o.OwnContent = readErr == nil && snap.Exists && s.ourHash != "" && snap.Fingerprint == s.ourHash
 
 	return o
 }

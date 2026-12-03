@@ -81,10 +81,16 @@ type recFile struct {
 	calls       *calls
 	beforeApply func()
 	applyErr    error
+	readErrAt   int // fail the n-th Read (1-based); 0: never
+	reads       int
 }
 
 func (r *recFile) Read(ctx context.Context) (dns.FileSnapshot, error) {
 	r.calls.add(opRead)
+	r.reads++
+	if r.reads == r.readErrAt {
+		return dns.FileSnapshot{}, errInjected
+	}
 
 	return r.inner.Read(ctx) //nolint:wrapcheck // test double
 }
@@ -733,4 +739,145 @@ func TestService_Bootstrap(t *testing.T) {
 			assert.NotContains(t, e.calls.get(), "apply")
 		})
 	}
+}
+
+// REQ-1: the write is refused while the client is still there to see it;
+// only from persist on does it run to the end.
+func TestService_Add_cancelledBeforePersist(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := e.service(dns.State{}).Add(ctx, []string{srv1})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotContains(t, e.calls.get(), "save")
+}
+
+// REQ-8: an empty request is invalid in the domain too.
+func TestService_Add_empty(t *testing.T) {
+	t.Parallel()
+	_, err := newEnv(t, "").service(dns.State{}).Add(t.Context(), nil)
+
+	require.ErrorIs(t, err, dns.ErrNoServers)
+}
+
+// REQ-6: a file unreadable after persist is not rendered over:
+// APPLY_FAILED with the committed generation, the file untouched.
+func TestService_Add_readFailsBeforeApply(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "search keep\nnameserver 10.0.0.1\n")
+	e.file.readErrAt = 2
+	s := e.service(gen(1, srv1))
+
+	_, err := s.Add(t.Context(), []string{srv2})
+
+	var ae *dns.ApplyError
+	require.ErrorAs(t, err, &ae)
+	assert.Equal(t, uint64(2), ae.Generation)
+	assert.NotContains(t, e.calls.get(), "apply")
+	assert.Equal(t, "search keep\nnameserver 10.0.0.1\n", e.read(t))
+	assert.True(t, s.List(t.Context()).ApplyPending)
+}
+
+// REQ-3: an external write landing during persist is recorded at the
+// re-read and rendered over, keeping its other lines.
+func TestService_Add_externalDuringPersist(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "nameserver 10.0.0.1\n")
+	s := e.service(gen(1, srv1))
+	_, err := s.Observe(t.Context())
+	require.NoError(t, err)
+	e.store.onSave = func(cur dns.State, servers []netip.Addr) (dns.State, error) {
+		watchertest.Rename(t, e.path, []byte("search corp\nnameserver 192.0.2.9\n"))
+
+		return dns.State{Servers: servers, Generation: cur.Generation + 1}, nil
+	}
+
+	_, err = s.Add(t.Context(), []string{srv2})
+
+	require.NoError(t, err)
+	assert.False(t, s.List(t.Context()).LastExternalChangeAt.IsZero())
+	assert.Equal(t, "search corp\nnameserver 10.0.0.1\nnameserver 10.0.0.2\n", e.read(t))
+	o, err := s.Observe(t.Context())
+	require.NoError(t, err)
+	assert.False(t, o.ExternalChange)
+}
+
+// REQ-9: a symlink whose target cannot be read is still someone else's
+// file: UNMANAGED, and writes are refused before desired changes.
+func TestService_unmanagedUnreadableTarget(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	require.NoError(t, os.Mkdir(filepath.Join(e.dir, "target-dir"), 0o750))
+	require.NoError(t, os.Symlink("target-dir", e.path))
+	s := e.service(gen(1, srv1))
+
+	assert.Equal(t, dns.StatusUnmanaged, s.List(t.Context()).Status)
+	_, err := s.Add(t.Context(), []string{srv2})
+	require.ErrorIs(t, err, dns.ErrResolvConfUnmanaged)
+	assert.NotContains(t, e.calls.get(), "save")
+}
+
+// REQ-11, Q7: imported content counts as our own, so the startup
+// apply-once leaves a drifted import alone; a rolled-back import too.
+func TestService_Bootstrap_ownContent(t *testing.T) {
+	t.Parallel()
+	four := "nameserver 10.0.0.1\nnameserver 10.0.0.2\nnameserver 10.0.0.3\nnameserver 10.0.0.4\n"
+	t.Run("more_than_max", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, four)
+		s := e.service(dns.State{})
+		s.Bootstrap(t.Context())
+
+		o, err := s.Observe(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, dns.StatusDrifted, o.Status)
+		assert.True(t, o.OwnContent)
+	})
+	t.Run("rolled_back", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, "nameserver 10.0.0.1\n")
+		e.store.onSave = func(cur dns.State, _ []netip.Addr) (dns.State, error) {
+			return dns.State{Generation: cur.Generation + 2}, dns.ErrBackupUnavailable
+		}
+		s := e.service(dns.State{})
+		s.Bootstrap(t.Context())
+
+		o, err := s.Observe(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, uint64(2), o.Desired.Generation)
+		assert.True(t, o.OwnContent, "an empty rolled-back import must not wipe the file at startup")
+	})
+	t.Run("corrupted", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, "nameserver 10.0.0.1\n")
+		e.store.onSave = func(dns.State, []netip.Addr) (dns.State, error) { return dns.State{}, dns.ErrStateCorrupted }
+		s := e.service(dns.State{})
+		s.Bootstrap(t.Context())
+
+		_, err := s.Add(t.Context(), []string{srv2})
+
+		require.ErrorIs(t, err, dns.ErrStateCorrupted)
+	})
+	t.Run("skips", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, "")
+		watchertest.Symlink(t, e.path, filepath.Join(e.dir, "stub"), []byte("nameserver 10.0.0.1\n"))
+		e.service(dns.State{}).Bootstrap(t.Context())
+		e.service(gen(3, srv1)).Bootstrap(t.Context())
+
+		assert.NotContains(t, e.calls.get(), "save")
+	})
+	t.Run("q7_after_crash", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, "nameserver 192.0.2.1\n")
+		o, err := e.service(gen(2, srv1)).Observe(t.Context())
+
+		require.NoError(t, err)
+		assert.False(t, o.OwnContent, "a file we never wrote is an unfinished apply")
+	})
 }
