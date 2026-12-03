@@ -97,13 +97,20 @@ func (s *Service) Reapply(ctx context.Context) (Observation, error) {
 	defer s.mu.Unlock()
 
 	snap, err := s.file.Read(ctx)
-	if err != nil {
+	switch {
+	case snap.Symlink:
+		return s.result(snap, err), nil
+	case err != nil:
 		return s.result(snap, err), fmt.Errorf("reapply: %w", err)
 	}
 	s.record(snap)
 	o := s.result(snap, nil)
 	switch {
 	case s.state.Generation == 0, o.Status == StatusUnmanaged:
+		return o, nil
+	case len(s.state.Servers) == 0 && len(snap.Nameservers) > 0 && !s.applyPending:
+		// Never wipe all DNS automatically (see the reconciler's drifted);
+		// finishing an explicit remove-all that failed to apply is fine.
 		return o, nil
 	case o.Status == StatusInSync:
 		s.applyPending, s.applyErr = false, ""

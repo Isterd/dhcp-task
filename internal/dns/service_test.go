@@ -818,6 +818,9 @@ func TestService_unmanagedUnreadableTarget(t *testing.T) {
 	_, err := s.Add(t.Context(), []string{srv2})
 	require.ErrorIs(t, err, dns.ErrResolvConfUnmanaged)
 	assert.NotContains(t, e.calls.get(), "save")
+	o, err := s.Reapply(t.Context())
+	require.NoError(t, err, "not a failure to retry: the file is not ours")
+	assert.Equal(t, dns.StatusUnmanaged, o.Status)
 }
 
 // REQ-11, Q7: imported content counts as our own, so the startup
@@ -851,6 +854,9 @@ func TestService_Bootstrap_ownContent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, uint64(2), o.Desired.Generation)
 		assert.True(t, o.OwnContent, "an empty rolled-back import must not wipe the file at startup")
+		_, err = s.Reapply(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t), "an empty desired is never applied automatically")
 	})
 	t.Run("corrupted", func(t *testing.T) {
 		t.Parallel()
@@ -880,4 +886,22 @@ func TestService_Bootstrap_ownContent(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, o.OwnContent, "a file we never wrote is an unfinished apply")
 	})
+}
+
+// REQ-1, REQ-11: an explicit remove of every server whose apply failed is
+// still finished by the retry; only an automatic wipe is refused.
+func TestService_Reapply_removeAllPending(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "nameserver 10.0.0.1\n")
+	e.file.applyErr = errInjected
+	s := e.service(gen(1, srv1))
+	_, err := s.Remove(t.Context(), []string{srv1})
+	require.ErrorIs(t, err, dns.ErrApply)
+
+	e.file.applyErr = nil
+	o, err := s.Reapply(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, e.read(t))
+	assert.Equal(t, dns.StatusInSync, o.Status)
 }
