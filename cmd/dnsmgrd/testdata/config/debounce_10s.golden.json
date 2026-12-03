@@ -1,0 +1,26 @@
+{
+  "node_id": "ctrl-a",
+  "max_servers": 3,
+  "resolv_conf_path": "/etc/resolv.conf",
+  "apply_mode": "auto",
+  "bootstrap_from_resolv_conf": false,
+  "state_dir": "/var/lib/dnsmgr",
+  "backup": {
+    "dir": "/mnt/backup",
+    "required": true,
+    "require_mountpoint": true
+  },
+  "drift_policy": "report",
+  "debounce": "10s",
+  "rescan_interval": "30s",
+  "listen": {
+    "unix_socket": "/run/dnsmgr/grpc.sock",
+    "unix_socket_mode": "0600",
+    "tcp_address": "",
+    "reflection": false
+  },
+  "log": {
+    "level": "info",
+    "format": "text"
+  }
+}

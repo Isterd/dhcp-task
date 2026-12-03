@@ -1,0 +1,3 @@
+backup:
+  dir: /mnt/backup
+rescan_interval: 0.5s

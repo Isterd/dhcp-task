@@ -34,7 +34,7 @@ func golden(t *testing.T, path string, got []byte) {
 // REQ-12: valid configs load with the documented defaults.
 func TestLoadConfig_golden(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"minimal", "full", "node_id_64"} {
+	for _, name := range []string{"minimal", "full", "node_id_64", "durations", "debounce_10s"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cfg, err := loadConfig(filepath.Join("testdata", "config", name+".yaml"), hostname)
@@ -66,6 +66,10 @@ func TestLoadConfig_errors(t *testing.T) {
 		"err_socket_mode":      "unix_socket_mode",
 		"err_tcp_address":      "tcp_address",
 		"err_yaml":             "parse config",
+		"err_debounce_0":       "debounce",
+		"err_rescan_short":     "rescan_interval",
+		"err_drift_policy":     "drift_policy",
+		"err_log_level":        "log.level",
 		"does_not_exist":       "read config",
 	}
 	for name, want := range tests {

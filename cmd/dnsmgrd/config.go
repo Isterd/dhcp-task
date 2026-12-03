@@ -44,20 +44,20 @@ func defaults() *configv1.Config {
 // validates the result. Fields set in the file, even to zero or false,
 // override the defaults.
 func loadConfig(path string, hostname func() (string, error)) (*configv1.Config, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // the path is the --config flag
+	user, err := readConfig(path)
 	if err != nil {
-		return nil, fmt.Errorf("read config: %w", err)
-	}
-	js, err := yaml.YAMLToJSON(raw)
-	if err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, err)
-	}
-	user := &configv1.Config{}
-	if err := protojson.Unmarshal(js, user); err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, err)
+		return nil, err
 	}
 	cfg := defaults()
 	proto.Merge(cfg, user)
+	// Merge combines messages field by field: a Duration from the file
+	// would be added to the default's nanos. Take it whole.
+	if user.GetDebounce() != nil {
+		cfg.Debounce = user.GetDebounce()
+	}
+	if user.GetRescanInterval() != nil {
+		cfg.RescanInterval = user.GetRescanInterval()
+	}
 	if cfg.GetNodeId() == "" {
 		h, err := hostname()
 		if err == nil && h == "" {
@@ -73,4 +73,21 @@ func loadConfig(path string, hostname func() (string, error)) (*configv1.Config,
 	}
 
 	return cfg, nil
+}
+
+func readConfig(path string) (*configv1.Config, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // the path is the --config flag
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	js, err := yaml.YAMLToJSON(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	user := &configv1.Config{}
+	if err := protojson.Unmarshal(js, user); err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+
+	return user, nil
 }

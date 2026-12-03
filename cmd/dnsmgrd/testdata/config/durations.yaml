@@ -1,0 +1,4 @@
+backup:
+  dir: /mnt/backup
+debounce: 1s
+rescan_interval: 1s

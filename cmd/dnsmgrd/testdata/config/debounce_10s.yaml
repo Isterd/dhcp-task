@@ -1,0 +1,3 @@
+backup:
+  dir: /mnt/backup
+debounce: 10s
