@@ -1,0 +1,7 @@
+Status:           DRIFTED
+Generation:       3
+Desired:          10.0.0.1
+Applied:          192.0.2.1
+External change:  2026-12-03T09:59:00Z
+
+WARNING: resolv.conf differs from desired: file has 192.0.2.1; expected 10.0.0.1

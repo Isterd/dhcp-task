@@ -1,0 +1,6 @@
+Status:      UNMANAGED
+Generation:  3
+Desired:     10.0.0.1
+Applied:     127.0.0.53
+
+NOTE: resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf; likely systemd-resolved; dnsmgr does not write it.

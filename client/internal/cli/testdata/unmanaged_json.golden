@@ -1,0 +1,12 @@
+{
+  "desired": [
+    "10.0.0.1"
+  ],
+  "applied": [
+    "127.0.0.53"
+  ],
+  "status": "UNMANAGED",
+  "status_reason": "resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf; likely systemd-resolved",
+  "generation": 3,
+  "observed_at": "2026-12-03T10:00:00Z"
+}

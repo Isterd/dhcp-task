@@ -1,0 +1,8 @@
+{
+  "desired": [],
+  "applied": [],
+  "status": "UNKNOWN",
+  "status_reason": "desired list is not set",
+  "generation": 0,
+  "observed_at": "2026-12-03T10:00:00Z"
+}

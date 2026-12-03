@@ -1,0 +1,13 @@
+{
+  "desired": [
+    "10.0.0.1"
+  ],
+  "applied": [
+    "192.0.2.1"
+  ],
+  "status": "DRIFTED",
+  "status_reason": "file has 192.0.2.1; expected 10.0.0.1",
+  "generation": 3,
+  "last_external_change_at": "2026-12-03T09:59:00Z",
+  "observed_at": "2026-12-03T10:00:00Z"
+}
