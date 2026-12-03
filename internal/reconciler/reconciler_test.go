@@ -36,6 +36,7 @@ type fakeService struct {
 	observed  dns.Observation // what Observe returns
 	reapplied dns.Observation // what Reapply returns
 	reapplyFn func() error    // optional error for Reapply
+	observeFn func() error    // optional error for Observe
 	writesErr error           // what CheckWrites returns
 	reapplyAt []time.Time     // when Reapply ran
 	observeAt []time.Time     // when Observe ran
@@ -45,6 +46,11 @@ func (s *fakeService) Observe(context.Context) (dns.Observation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.observeAt = append(s.observeAt, time.Now())
+	if s.observeFn != nil {
+		if err := s.observeFn(); err != nil {
+			return dns.Observation{}, err
+		}
+	}
 
 	return s.observed, nil
 }
@@ -144,7 +150,14 @@ type harness struct {
 // settle.
 func run(t *testing.T, policy reconciler.Policy, svc *fakeService) *harness {
 	t.Helper()
-	h := &harness{svc: svc, health: &fakeHealth{}, log: &countWarn{}, signals: make(chan struct{}, 1)}
+
+	return runService(t, policy, svc, svc)
+}
+
+// runService runs a Reconciler on svc; fake is where the test inspects calls.
+func runService(t *testing.T, policy reconciler.Policy, svc reconciler.Service, fake *fakeService) *harness {
+	t.Helper()
+	h := &harness{svc: fake, health: &fakeHealth{}, log: &countWarn{}, signals: make(chan struct{}, 1)}
 	r, err := reconciler.New(reconciler.Config{Policy: policy, CheckInterval: checkInterval},
 		svc, h.health, h.signals, time.Now, slog.New(h.log))
 	require.NoError(t, err)
@@ -221,13 +234,15 @@ func TestReconciler_enforce(t *testing.T) {
 }
 
 // REQ-4: a file rewritten again and again is reapplied with growing
-// delays (1, 2, 4, 8 s), a Warn with the counter from the second time on,
-// and the backoff resets after 5 minutes without external changes. The
-// identical_content case is the same at this level: the service records a
-// change by fingerprint, so the reconciler sees ExternalChange either way.
+// delays (1, 2, 4, 8 s), a Warn with the counter from the second time on;
+// the delay holds at the 5-minute cap during a long fight and resets only
+// after 5 minutes without external changes or reapplies.
 func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"different_content", "identical_content"} {
+	// Identical content rewritten again is a service-level fingerprint
+	// question, proven in internal/dns; here every rewrite is an external
+	// change.
+	for _, name := range []string{"rewritten"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -282,6 +297,32 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 		})
 	})
 
+	t.Run("holds_at_cap", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			// DHCP rewrites the file right after each of our reapplies.
+			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
+			h := run(t, reconciler.PolicyEnforce, svc)
+			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
+			h.signal()
+			for range 14 {
+				n := len(svc.reapplies())
+				for len(svc.reapplies()) == n {
+					time.Sleep(time.Second)
+					synctest.Wait()
+				}
+				time.Sleep(200 * time.Millisecond) // the watcher's debounce
+				h.signal()
+			}
+
+			g := gaps(svc.reapplies())
+			require.Len(t, g, 13)
+			for _, d := range g[9:] {
+				assert.Equal(t, 5*time.Minute+200*time.Millisecond, d, "stays at the cap")
+			}
+		})
+	})
+
 	t.Run("reset_after_quiet", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -326,18 +367,69 @@ func TestReconciler_symlinkDuringBackoff(t *testing.T) {
 	})
 }
 
-// REQ-4: while desired is not set, enforce applies nothing.
+// REQ-4: while desired is not set, enforce applies nothing, not even to a
+// missing file (it would wipe the DNS servers DHCP gave).
 func TestReconciler_generationZero(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		svc := &fakeService{observed: obs(dns.StatusUnknown, 0)}
+		missing := dns.Observation{Status: dns.StatusUnknown}
+		svc := &fakeService{observed: missing}
 		h := run(t, reconciler.PolicyEnforce, svc)
-		svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusUnknown, 0)) })
+		svc.set(func(s *fakeService) { s.observed = external(missing) })
 		h.signal()
 
 		time.Sleep(time.Hour)
 
 		assert.Empty(t, svc.reapplies())
+	})
+}
+
+// REQ-9: a file owned by another subsystem is never reapplied, not under
+// enforce, not for a pending apply of ours, not at startup.
+func TestReconciler_symlink(t *testing.T) {
+	t.Parallel()
+	pending := external(obs(dns.StatusUnmanaged, 1))
+	pending.ApplyPending = true
+	for name, o := range map[string]dns.Observation{
+		"external":      external(obs(dns.StatusUnmanaged, 1)),
+		"apply_pending": pending,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				svc := &fakeService{observed: obs(dns.StatusUnmanaged, 1)}
+				h := run(t, reconciler.PolicyEnforce, svc)
+				svc.set(func(s *fakeService) { s.observed = o })
+				h.signal()
+
+				time.Sleep(time.Hour)
+
+				assert.Empty(t, svc.reapplies())
+			})
+		})
+	}
+}
+
+// REQ-3: an Observe error is logged and the loop goes on.
+func TestReconciler_observeError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
+		h := run(t, reconciler.PolicyEnforce, svc)
+		svc.set(func(s *fakeService) { s.observeFn = func() error { return errInjected } })
+		h.signal()
+		time.Sleep(time.Minute)
+		require.Empty(t, svc.reapplies())
+
+		svc.set(func(s *fakeService) {
+			s.observeFn = nil
+			s.observed = external(obs(dns.StatusDrifted, 1))
+		})
+		h.signal()
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		assert.Len(t, svc.reapplies(), 1)
 	})
 }
 
@@ -387,6 +479,14 @@ func TestReconciler_startWithDrift(t *testing.T) {
 		{name: "in_sync", obs: obs(dns.StatusInSync, 3), want: 0},
 		{name: "unmanaged", obs: obs(dns.StatusUnmanaged, 3), want: 0},
 		{name: "generation_zero", obs: obs(dns.StatusUnknown, 0), want: 0},
+		{name: "missing_file", obs: dns.Observation{Status: dns.StatusUnknown, Desired: dns.State{Generation: 3}}, want: 1},
+		{name: "generation_zero_missing", obs: dns.Observation{Status: dns.StatusUnknown}, want: 0},
+		{name: "unmanaged_enforce", obs: obs(dns.StatusUnmanaged, 3), want: 0},
+		{
+			name: "unreadable_file",
+			obs:  dns.Observation{Status: dns.StatusUnknown, Desired: dns.State{Generation: 3}, FileExists: true},
+			want: 0,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -403,6 +503,68 @@ func TestReconciler_startWithDrift(t *testing.T) {
 			})
 		})
 	}
+}
+
+// failFirstObserve fails the first Observe, like a transient EIO.
+type failFirstObserve struct {
+	*fakeService
+
+	once sync.Once
+}
+
+func (f *failFirstObserve) Observe(ctx context.Context) (dns.Observation, error) {
+	failed := false
+	f.once.Do(func() { failed = true })
+	if failed {
+		return dns.Observation{}, errInjected
+	}
+
+	return f.fakeService.Observe(ctx)
+}
+
+// REQ-4, Q7: a failed first observation does not lose the startup
+// apply-once: the first successful one decides it.
+func TestReconciler_startObserveFails(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeService{observed: obs(dns.StatusDrifted, 3), reapplied: obs(dns.StatusInSync, 3)}
+		h := runService(t, reconciler.PolicyReport, &failFirstObserve{fakeService: fake}, fake)
+		require.Empty(t, fake.reapplies())
+
+		h.signal()
+		time.Sleep(time.Hour)
+
+		assert.Len(t, fake.reapplies(), 1)
+	})
+}
+
+// REQ-4, Q7: a startup apply that fails is retried with backoff under
+// report too, until it succeeds.
+func TestReconciler_startApplyFails(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		failures := 2
+		svc := &fakeService{observed: obs(dns.StatusDrifted, 3), reapplied: obs(dns.StatusInSync, 3)}
+		svc.reapplyFn = func() error {
+			if failures > 0 {
+				failures--
+
+				return errInjected
+			}
+
+			return nil
+		}
+		start := time.Now()
+		run(t, reconciler.PolicyReport, svc)
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		ts := svc.reapplies()
+		require.Len(t, ts, 3)
+		assert.Equal(t, []time.Duration{0, time.Second, 3 * time.Second},
+			[]time.Duration{ts[0].Sub(start), ts[1].Sub(start), ts[2].Sub(start)})
+	})
 }
 
 // REQ-6: write health follows CheckWrites, at startup and every interval.
@@ -422,6 +584,13 @@ func TestReconciler_writeHealth(t *testing.T) {
 
 		serving, _ = h.health.last()
 		assert.True(t, serving)
+
+		svc.set(func(s *fakeService) { s.writesErr = dns.ErrStateCorrupted })
+		time.Sleep(checkInterval)
+		synctest.Wait()
+
+		serving, _ = h.health.last()
+		assert.False(t, serving, "the latch takes writes out of service")
 	})
 }
 

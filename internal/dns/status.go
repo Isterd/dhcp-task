@@ -47,7 +47,10 @@ type Observation struct {
 	Status  SyncStatus
 	// Reason explains Status for humans; empty for a clean IN_SYNC.
 	Reason string
-	// FileExists is false when nothing readable is at the path.
+	// FileExists is false only when there is no file: ENOENT or a dangling
+	// symlink. A file that exists but cannot be read (EACCES, EIO, too
+	// large, not a regular file) has FileExists true, StatusUnknown and the
+	// error in Reason: it must not be overwritten as if it were missing.
 	FileExists bool
 	// ApplyPending: the last apply of desired failed and must be retried.
 	ApplyPending bool

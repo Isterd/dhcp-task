@@ -150,13 +150,13 @@ Systemd-юнит стартует и при отсутствующем ката�
 - Проверка: `internal/dns` `TestService_unmanaged`, `TestService_Add_symlinkRace`; `internal/reconciler` `TestReconciler_symlink`; `internal/resolvfile` `TestApply_symlink`, `TestApply_inplaceNoFollow`.
 
 ### REQ-10. Bind mount
-Если `rename` поверх `resolv.conf` невозможен (`EBUSY` или `EXDEV`) и `apply_mode: auto` (по умолчанию), сервис пишет файл на месте (`O_WRONLY|O_TRUNC|O_NOFOLLOW`, одна запись, `fsync`) и логирует `Warn` с errno один раз за время жизни процесса. `apply_mode: rename` — только rename. `apply_mode: inplace` — всегда на месте.
+Если `rename` поверх `resolv.conf` невозможен (`EBUSY` или `EXDEV`) или временный файл нельзя создать в read-only каталоге (`EROFS`, `docker --read-only`), и `apply_mode: auto` (по умолчанию), сервис пишет файл на месте (`O_WRONLY|O_TRUNC|O_NOFOLLOW`, одна запись, `fsync`) и логирует `Warn` с errno один раз за время жизни процесса. `apply_mode: rename` — только rename. `apply_mode: inplace` — всегда на месте.
 - Критерии приёмки:
-  - `EBUSY` и `EXDEV` (каждый) при `auto` → запись на месте, содержимое верное, `Warn` ровно один раз на несколько применений;
+  - `EBUSY`, `EXDEV` и `EROFS` (каждый) при `auto` → запись на месте, содержимое верное, `Warn` ровно один раз на несколько применений;
   - `apply_mode: rename` + `EBUSY` → `APPLY_FAILED`;
   - mode и владелец сохраняются и в fallback;
   - в каталоге `resolv.conf` не остаётся `.resolv.conf.*.tmp` ни после ошибки, ни после fallback; оставшиеся от прошлого падения удаляются на старте.
-- Проверка: `internal/resolvfile` `TestApply_renameFallback` (инъекция `EBUSY`/`EXDEV` через FS-интерфейс), `TestApply_modes`, `TestApply_noTmpLeft`.
+- Проверка: `internal/resolvfile` `TestApply_renameFallback` (инъекция `EBUSY`/`EXDEV`/`EROFS` через FS-интерфейс), `TestApply_noFallback`, `TestApply_fallbackFails`, `TestApply_modes`, `TestApply_noTmpLeft`.
 
 ### REQ-11. Первый запуск
 Нет ни одной валидной копии состояния → пустой desired, `generation = 0`, `Warn` в лог. При `bootstrap_from_resolv_conf: true` и управляемом файле текущие валидные `nameserver` импортируются и сохраняются как `generation = 1` по обычному протоколу записи **без apply** (файл не трогаем).
@@ -392,7 +392,8 @@ log:
 | компенсация тоже упала | `STATE_CORRUPTED`, защёлка до рестарта | 6 | `TestStore_Save_compensationFails`, `TestService_Add_afterStateCorrupted` |
 | backup вернулся после `required: false` / старта без backup | копия выровнена периодической проверкой | 6 | `TestStore_HealBackup` |
 | юнит стартует без каталога backup | старт успешен, `list` работает | 6, 12 | ручной рецепт `docs/failure-scenarios.md` |
-| rename → `EBUSY`/`EXDEV` | запись на месте при `auto`, `Warn` один раз | 10 | `TestApply_renameFallback` |
+| rename → `EBUSY`/`EXDEV`, временный файл → `EROFS` | запись на месте при `auto`, `Warn` один раз | 10 | `TestApply_renameFallback` |
+| запись на месте упала после усечения | `APPLY_FAILED`, повтор с backoff | 2, 10 | `TestApply_fallbackFails`, `TestReconciler_retryApply` |
 | нет прав на `resolv.conf` | `APPLY_FAILED`, desired закоммичен, reconciler повторяет | 2, 6 | `TestService_Add_applyFails`, `TestReconciler_retryApply` |
 | файл стал симлинком между проверкой и apply | `APPLY_FAILED`, цель симлинка не изменена (`O_NOFOLLOW`) | 9 | `TestService_Add_symlinkRace`, `TestApply_inplaceNoFollow` |
 | обрыв между persist и apply | desired закоммичен, файл старый; на старте desired применяется один раз (Q7) | 2, 4, 5 | `TestApp_startWithDrift` |
@@ -431,7 +432,10 @@ log:
 - Сервис не настраивает DHCP-клиент; при повторяющемся дрейфе только подсказывает в логе, как это сделать.
 - Один узел; кластер — следующий этап.
 - Частичная запись на месте с паузой дольше `debounce` будет прочитана в промежуточном состоянии и зафиксирована как внешнее изменение (затем — ещё одно, когда запись закончится). Debounce прячет только паузы короче себя.
-- Гонка с появлением симлинка в режиме rename: между последним `Lstat` и `rename(2)` остаётся окно (микросекунды), в котором появившийся симлинк будет заменён нашим файлом; цель симлинка не меняется. В режиме на месте это окно закрыто `O_NOFOLLOW`. Аналогично, файл, заменённый на FIFO между `Lstat` и `Open`, заблокирует чтение.
+- Гонка с появлением симлинка в режиме rename: между последним `Lstat` и `rename(2)` остаётся окно (микросекунды), в котором появившийся симлинк будет заменён нашим файлом; цель симлинка не меняется. В режиме на месте это окно закрыто `O_NOFOLLOW`.
+- Запись на месте, упавшая после усечения (`ENOSPC`, `EIO`), оставляет `resolv.conf` пустым или неполным до успешного повтора (backoff от 1 с); это цена записи на месте при bind mount, та же, что у `cat >` в dhclient-script.
+- Если `resolv.conf` — симлинк в другой каталог, изменения его цели watcher видит только на rescan (смотрим каталог ссылки, не цели); для `UNMANAGED` это лишь задержка статуса.
+- glibc читает значение `nameserver` как C-строку, поэтому `nameserver 1.1.1.1\x00мусор` для него корректна, а для нас — некорректная строка.
 - Сокращённые IPv4 (`127.1`, восьмеричные/шестнадцатеричные формы) glibc принимает через `inet_aton`, а `net/netip` — нет: такие строки показываются как некорректные (`DRIFTED`), хотя резолвер их использует.
 
 ## План реализации
@@ -510,12 +514,17 @@ log:
 | 2026-12-02 | `resolvconf.Parse` отказывает только на входе > 1 MiB | Защита памяти; такой файл — не конфигурация |
 | 2026-12-02 | `nameserver` без значения после пробела/таба удаляется при apply; голое `nameserver` (без пробела) — не директива и сохраняется | Так их видит glibc (`MATCH` требует пробел или таб) |
 | 2026-12-03 | `resolvfile.Apply`: запись, у которой не удался только `fsync` каталога (`ErrNotDurable`), считается успешной с `Warn` | Содержимое уже на месте и видно резолверу; после рестарта дрейф довёл бы apply (Q7) |
-| 2026-12-03 | В режиме `auto` каждый apply сначала пробует rename, fallback на месте — при `EBUSY`/`EXDEV`; `Warn` один раз за процесс | Bind mount может исчезнуть без рестарта; лишний `rename` дёшев |
-| 2026-12-03 | `resolvfile.Read` проверяет тип цели (`Stat`) до `Open`; не обычный файл → ошибка | FIFO на месте `resolv.conf` заблокировал бы чтение |
+| 2026-12-03 | В режиме `auto` каждый apply сначала пробует rename, fallback на месте — при `EBUSY`/`EXDEV`, а также при `EROFS` на создании временного файла; `Warn` один раз за процесс | Bind mount может исчезнуть без рестарта; лишний `rename` дёшев; `docker --read-only` оставляет bind-mounted `resolv.conf` доступным на запись при read-only `/etc` |
+| 2026-12-03 | `resolvfile.Read` открывает файл с `O_NONBLOCK` (и `O_NOFOLLOW`, если `Lstat` не видел симлинк) и проверяет тип по открытому дескриптору; не обычный файл → ошибка | `Read` идёт под мьютексом сервиса: FIFO, подменённый после `Lstat`, повесил бы все записи; симлинк, подменённый после `Lstat`, не читается как наш файл |
+| 2026-12-03 | `Observation.FileExists = false` только при отсутствии файла (`ENOENT`, битый симлинк); нечитаемый файл — `UNKNOWN` с причиной и `FileExists = true` | Старт и `enforce` пересоздают только отсутствующий файл, а не перетирают существующий, который не смогли прочитать |
+| 2026-12-03 | Backoff reconciler'а — два независимых: для `enforce` против перезаписи и для повтора нашего неудавшегося apply; «тишина» для сброса считается от позднего из (последнее внешнее изменение, последний наш reapply) | Иначе 5 минут нашего же ожидания на потолке считались тишиной, и задержка сбрасывалась в 1 с посреди борьбы с DHCP; успешный повтор apply не должен держать раздутой задержку `enforce` |
+| 2026-12-03 | Подсказка о DHCP-клиентах в `Warn` — только при повторной перезаписи файла извне; повтор неудавшегося apply логируется со своей ошибкой | Иначе при `chattr +i` оператора отправили бы искать DHCP |
+| 2026-12-03 | Применение один раз на старте (Q7) решается по первому **успешному** `Observe`, а не только по самому первому | Временная ошибка чтения на старте иначе навсегда оставила бы недоведённый apply при `report` |
+| 2026-12-03 | Watcher заново добавляет watch каталога на каждом rescan | fsnotify молча снимает watch при `IN_IGNORED`/`IN_UNMOUNT` (перемонтирование) |
 | 2026-12-03 | Watcher шлёт сигнал сразу после установки watch и на каждый rescan; потерянный каталог снимается с watch и переустанавливается на rescan | Изменение между стартовым `Observe` и установкой watch не теряется; inotify-watch на удалённый каталог мёртв |
 | 2026-12-03 | Ошибка fsnotify (в т.ч. `ErrEventOverflow`) → сигнал без debounce | События уже потеряны, ждать нечего |
 | 2026-12-03 | На старте «не совпадает с desired» включает отсутствующий файл при `generation > 0`: он тоже создаётся один раз (Q7) | Обрыв между persist и apply мог оставить файл удалённым так же, как старым |
-| 2026-12-03 | `TestReconciler_ownWrite`, `_noDNS`, `_listDuringPartialWrite` проверяют отпечатки, а их ведёт `dns.Service`: эти тесты идут в T-9 вместе с сервисом; в T-8 reconciler тестируется на фейке сервиса | Решение принимает reconciler, факт изменения — сервис; тест на фейке не доказал бы работу отпечатков |
+| 2026-12-03 | `TestReconciler_ownWrite`, `_noDNS`, `_listDuringPartialWrite`, `_externalAfterOwn` и `TestReconciler_enforce` «по режимам» (watcher + reconciler + сервис на `t.TempDir()`) проверяют отпечатки, а их ведёт `dns.Service`: эти тесты идут в T-9 вместе с сервисом; в T-8 reconciler тестируется на фейке сервиса | Решение принимает reconciler, факт изменения — сервис; тест на фейке не доказал бы работу отпечатков |
 | 2026-12-02 | `debounce` ∈ (0, 10 с], `rescan_interval` ∈ [1 с, 1 ч] | Защита от опечаток в конфиге; спека диапазоны не задавала |
 | 2026-12-02 | Новый файл при записи на месте получает ровно `perm` (явный `chmod`) и `fsync` каталога | `OpenFile` применяет umask: при `UMask=0077` `resolv.conf` стал бы `0600` |
 

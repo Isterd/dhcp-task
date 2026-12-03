@@ -88,14 +88,14 @@ func New(cfg Config, svc Service, health Health, signals <-chan struct{},
 // Run loops until ctx is done; it returns nil then, and an error if the
 // signal channel closes while ctx is still live.
 func (r *Reconciler) Run(ctx context.Context) error {
-	l := &loop{r: r, delay: baseDelay, retry: time.NewTimer(time.Hour)}
+	l := &loop{r: r, startPending: true, retry: time.NewTimer(time.Hour)}
 	l.retry.Stop()
 	defer l.retry.Stop()
 	check := time.NewTicker(r.cfg.CheckInterval)
 	defer check.Stop()
 
 	l.checkWrites(ctx)
-	l.start(ctx)
+	l.observe(ctx)
 
 	for {
 		select {
@@ -119,36 +119,46 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	}
 }
 
+// backoff is a doubling delay with a counter of how often it was used.
+type backoff struct {
+	delay time.Duration
+	count int
+}
+
+// next returns the delay to wait now and doubles the following one.
+func (b *backoff) next() time.Duration {
+	if b.delay == 0 {
+		b.delay = baseDelay
+	}
+	d := b.delay
+	b.delay = min(factor*b.delay, maxDelay)
+	b.count++
+
+	return d
+}
+
+func (b *backoff) reset() { *b = backoff{} }
+
 // loop is the state of one Run; only Run's goroutine touches it.
 type loop struct {
-	r            *Reconciler
-	retry        *time.Timer
-	pending      bool
-	delay        time.Duration
-	reapplies    int
+	r       *Reconciler
+	retry   *time.Timer
+	pending bool
+	// drift backs off enforce against a file rewritten again and again;
+	// applyRetry backs off retries of our own failed applies. They are
+	// separate so that one does not inflate or reset the other.
+	drift      backoff
+	applyRetry backoff
+	// startPending: the startup apply-once (Q7) has not been decided yet.
+	startPending bool
 	lastExternal time.Time
+	lastReapply  time.Time
 	serving      *bool
 }
 
-// start finishes an apply interrupted by a crash (Q7): with desired
-// committed and the file not matching, apply once under any policy.
-func (l *loop) start(ctx context.Context) {
-	obs, err := l.r.svc.Observe(ctx)
-	if err != nil {
-		l.r.log.Warn("cannot observe resolv.conf at startup", "err", err)
-
-		return
-	}
-	if obs.Desired.Generation == 0 || !drifted(obs) {
-		l.decide(obs)
-
-		return
-	}
-	l.r.log.Warn("resolv.conf differs from desired at startup, applying once",
-		"status", obs.Status, "reason", obs.Reason, "generation", obs.Desired.Generation)
-	l.reapply(ctx)
-}
-
+// observe asks the service to look at the file. The first successful
+// observation finishes an apply interrupted by a crash (Q7): with desired
+// committed and the file not carrying it, apply once under any policy.
 func (l *loop) observe(ctx context.Context) {
 	obs, err := l.r.svc.Observe(ctx)
 	if err != nil {
@@ -156,10 +166,26 @@ func (l *loop) observe(ctx context.Context) {
 
 		return
 	}
+	if l.startPending {
+		l.startPending = false
+		if obs.Desired.Generation > 0 && drifted(obs) {
+			l.r.log.Warn("resolv.conf differs from desired at startup, applying once",
+				"status", obs.Status, "reason", obs.Reason, "generation", obs.Desired.Generation)
+			l.reapply(ctx)
+
+			return
+		}
+	}
 	if obs.ExternalChange {
 		now := l.r.now()
-		if l.lastExternal.IsZero() || now.Sub(l.lastExternal) >= quietReset {
-			l.delay, l.reapplies = baseDelay, 0
+		// Quiet is measured from the later of the last external change and
+		// our last reapply: the wait we imposed ourselves is not quiet.
+		last := l.lastExternal
+		if l.lastReapply.After(last) {
+			last = l.lastReapply
+		}
+		if !last.IsZero() && now.Sub(last) >= quietReset {
+			l.drift.reset()
 		}
 		l.lastExternal = now
 	}
@@ -169,10 +195,13 @@ func (l *loop) observe(ctx context.Context) {
 func (l *loop) reapply(ctx context.Context) {
 	obs, err := l.r.svc.Reapply(ctx)
 	if err != nil {
-		l.r.log.Warn("reapply failed, will retry", "err", err, "next_in", l.delay)
-		l.schedule()
+		l.schedule(&l.applyRetry, err)
 
 		return
+	}
+	l.lastReapply = l.r.now()
+	if !obs.ApplyPending {
+		l.applyRetry.reset()
 	}
 	l.decide(obs)
 }
@@ -184,28 +213,32 @@ func (l *loop) decide(obs dns.Observation) {
 		return
 	case obs.ApplyPending:
 		// Our own unfinished write: retry under any policy.
-		l.schedule()
+		l.schedule(&l.applyRetry, nil)
 	case l.r.cfg.Policy == PolicyEnforce && obs.Desired.Generation > 0 && drifted(obs):
-		l.schedule()
+		l.schedule(&l.drift, nil)
 	case drifted(obs) && obs.ExternalChange:
 		l.r.log.Info("resolv.conf drifted from desired, reporting only",
 			"status", obs.Status, "reason", obs.Reason, "policy", l.r.cfg.Policy)
 	}
 }
 
-// schedule arms the retry timer with the current delay, then doubles it.
-func (l *loop) schedule() {
+// schedule arms the retry timer with b's next delay. A repeat is logged:
+// for drift with the likely culprits, for a failed apply with its error.
+func (l *loop) schedule(b *backoff, applyErr error) {
 	if l.pending {
 		return
 	}
+	d := b.next()
 	l.pending = true
-	l.retry.Reset(l.delay)
-	l.reapplies++
-	if l.reapplies > 1 {
-		l.r.log.Warn("resolv.conf keeps drifting, backing off", "reapplies", l.reapplies,
-			"next_in", l.delay, "hint", culprits)
+	l.retry.Reset(d)
+	switch {
+	case b == &l.applyRetry:
+		l.r.log.Warn("applying desired to resolv.conf failed, retrying",
+			"attempt", b.count, "next_in", d, "err", applyErr)
+	case b.count > 1:
+		l.r.log.Warn("resolv.conf keeps being rewritten, backing off",
+			"reapplies", b.count, "next_in", d, "hint", culprits)
 	}
-	l.delay = min(factor*l.delay, maxDelay)
 }
 
 func (l *loop) checkWrites(ctx context.Context) {
