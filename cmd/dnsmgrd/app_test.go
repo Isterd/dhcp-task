@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
+	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
+)
+
+const (
+	eventually = 10 * time.Second
+	tick       = 20 * time.Millisecond
+)
+
+// testConfig lays every path under root, like configs/local.yaml.
+func testConfig(t *testing.T, root string) *configv1.Config {
+	t.Helper()
+	for _, d := range []string{"etc", "backup", "run"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, d), 0o750))
+	}
+	cfg := defaults()
+	cfg.NodeId = "test"
+	cfg.ResolvConfPath = filepath.Join(root, "etc", "resolv.conf")
+	cfg.StateDir = filepath.Join(root, "state")
+	cfg.Backup.Dir = filepath.Join(root, "backup")
+	cfg.Backup.RequireMountpoint = new(false)
+	cfg.Debounce = durationpb.New(20 * time.Millisecond)
+	cfg.Listen.UnixSocket = filepath.Join(root, "run", "grpc.sock")
+
+	return cfg
+}
+
+type running struct {
+	cancel context.CancelFunc
+	wait   func() error
+	read   dnsmgrv1.DnsReadServiceClient
+	write  dnsmgrv1.DnsWriteServiceClient
+}
+
+func startApp(t *testing.T, cfg *configv1.Config) *running {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	a, err := newApp(ctx, cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- a.run(ctx) }()
+	r := &running{cancel: cancel, wait: sync.OnceValue(func() error { return <-done })}
+	t.Cleanup(func() {
+		cancel()
+		_ = r.wait()
+	})
+
+	conn, err := grpc.NewClient("unix://"+cfg.GetListen().GetUnixSocket(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	r.read, r.write = dnsmgrv1.NewDnsReadServiceClient(conn), dnsmgrv1.NewDnsWriteServiceClient(conn)
+
+	return r
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // test file under t.TempDir()
+	require.NoError(t, err)
+
+	return string(b)
+}
+
+func servers(ss ...string) []*dnsmgrv1.DnsServer {
+	out := make([]*dnsmgrv1.DnsServer, len(ss))
+	for i, s := range ss {
+		out[i] = &dnsmgrv1.DnsServer{Address: s}
+	}
+
+	return out
+}
+
+// REQ-12: a second instance on the same state_dir refuses to start.
+func TestApp_singleInstance(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t, t.TempDir())
+	first, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(first.close)
+
+	_, err = newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+
+	require.ErrorIs(t, err, errAlreadyRunning)
+}
+
+// REQ-1, REQ-12: the daemon serves over its unix socket, a stop during a
+// write lets it finish, and nothing is left behind.
+func TestApp_shutdown(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := testConfig(t, root)
+	r := startApp(t, cfg)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, _ = r.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	})
+	require.Eventually(t, func() bool {
+		b, err := os.ReadFile(cfg.GetResolvConfPath())
+
+		return err == nil && strings.Contains(string(b), "10.0.0.1")
+	}, eventually, tick)
+	r.cancel()
+	wg.Wait()
+
+	require.NoError(t, r.wait())
+	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
+	assert.NoFileExists(t, cfg.GetListen().GetUnixSocket())
+	for _, dir := range []string{"etc", "state", "backup/dnsmgr"} {
+		tmp, err := filepath.Glob(filepath.Join(root, dir, "*.tmp"))
+		require.NoError(t, err)
+		assert.Empty(t, tmp, dir)
+	}
+	_, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err, "the lock is released")
+}
+
+// REQ-11: bootstrap imports the file as generation 1 and leaves it as is.
+func TestApp_bootstrap(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t, t.TempDir())
+	cfg.BootstrapFromResolvConf = true
+	const content = "nameserver 10.0.0.1\n# c\nnameserver 10.0.0.2\n"
+	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte(content), 0o600))
+	r := startApp(t, cfg)
+
+	resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, uint64(1), resp.GetGeneration())
+	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC, resp.GetStatus())
+	assert.Equal(t, content, readFile(t, cfg.GetResolvConfPath()))
+}
+
+// REQ-4, Q7: a start with desired committed and the file drifted applies
+// desired once, even under report.
+func TestApp_startWithDrift(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t, t.TempDir())
+	first := startApp(t, cfg)
+	_, err := first.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	require.NoError(t, err)
+	first.cancel()
+	require.NoError(t, first.wait())
+	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600))
+
+	r := startApp(t, cfg)
+
+	require.Eventually(t, func() bool {
+		resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+
+		return err == nil && resp.GetStatus() == dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC
+	}, eventually, tick)
+	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
+}
+
+// REQ-12: a bad config is a startup error with exit code 1; bad flags are 2.
+func TestRun_exitCodes(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	assert.Equal(t, 1, run([]string{"--config", filepath.Join(t.TempDir(), "missing.yaml")}, &out))
+	assert.Contains(t, out.String(), "read config")
+	assert.Equal(t, 2, run([]string{"--nope"}, &out))
+}

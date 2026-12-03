@@ -1,0 +1,28 @@
+[Unit]
+Description=dnsmgr: DNS servers of resolv.conf, persisted on the system and backup disks
+Documentation=file:///usr/share/doc/dnsmgr/operations.md
+# Start even without the backup disk: reads work, writes are refused with
+# BACKUP_UNAVAILABLE until it is mounted. systemd < 256 has no
+# WantsMountsFor=; use After=mnt-backup.mount (no Requires=) there.
+WantsMountsFor=/mnt/backup
+After=network-pre.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/dnsmgrd --config /etc/dnsmgr/config.yaml
+Restart=on-failure
+User=root
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# /etc as a directory: rename over resolv.conf needs write access to it.
+# The backup path also lives in the config; change both together. "-" lets
+# the unit start while the mount point is missing.
+ReadWritePaths=/etc -/mnt/backup
+StateDirectory=dnsmgr
+RuntimeDirectory=dnsmgr
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+
+[Install]
+WantedBy=multi-user.target
