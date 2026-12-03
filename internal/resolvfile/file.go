@@ -95,6 +95,8 @@ func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 // Path is the managed path.
 func (f *File) Path() string { return f.path }
 
+// Read keeps Symlink and Target in the snapshot it returns with an error,
+// so an unreadable link target is still reported as someone else's file.
 // Read opens with O_NONBLOCK, and O_NOFOLLOW unless Lstat saw a symlink, and
 // checks the type on the descriptor: it runs under the service lock, so a
 // swapped-in FIFO must not block it.
@@ -116,7 +118,7 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	if info.Mode().Type() == fs.ModeSymlink {
 		snap.Symlink = true
 		if snap.Target, err = f.fsys.Readlink(f.path); err != nil {
-			return Snapshot{}, fmt.Errorf("read link %s: %w", f.path, err)
+			return snap, fmt.Errorf("read link %s: %w", f.path, err)
 		}
 		flags = syscall.O_NONBLOCK // applied is read through the link (REQ-9)
 	}
@@ -129,13 +131,13 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 		return snap, nil
 	case err != nil:
 		// ELOOP: the path became a symlink after Lstat.
-		return Snapshot{}, fmt.Errorf("open %s: %w", f.path, err)
+		return snap, fmt.Errorf("open %s: %w", f.path, err)
 	}
 	defer func() { _ = r.Close() }()
 
 	content, err := readRegular(r, f.path)
 	if err != nil {
-		return Snapshot{}, err
+		return snap, err
 	}
 	snap.Exists, snap.Content, snap.Fingerprint = true, content, Of(content)
 

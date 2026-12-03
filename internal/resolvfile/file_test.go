@@ -197,6 +197,15 @@ func TestRead_errors(t *testing.T) {
 			want: resolvfile.ErrNotRegular,
 		},
 		{
+			name: "unreadable_symlink_target",
+			setup: func(t *testing.T, e *env) {
+				t.Helper()
+				require.NoError(t, os.Mkdir(filepath.Join(e.dir, "target-dir"), 0o750))
+				require.NoError(t, os.Symlink("target-dir", e.path))
+			},
+			want: resolvfile.ErrNotRegular,
+		},
+		{
 			name: "fifo_behind_symlink",
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
@@ -230,9 +239,12 @@ func TestRead_errors(t *testing.T) {
 			e := newEnv(t)
 			tt.setup(t, e)
 
-			_, err := e.file(t, resolvfile.ModeAuto).Read(t.Context())
+			snap, err := e.file(t, resolvfile.ModeAuto).Read(t.Context())
 
 			require.ErrorIs(t, err, tt.want)
+			if strings.Contains(tt.name, "symlink") {
+				assert.True(t, snap.Symlink, "a link stays reported even if its target is unreadable")
+			}
 		})
 	}
 }
