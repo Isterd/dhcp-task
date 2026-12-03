@@ -18,7 +18,6 @@ import (
 
 var update = flag.Bool("update", false, "update golden files")
 
-// goldenServers is what WithNameservers puts into every golden case.
 var goldenServers = []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::53")}
 
 func cases(t *testing.T) []string {
@@ -48,7 +47,6 @@ func golden(t *testing.T, path string, got []byte) {
 	assert.Equal(t, string(readFile(t, path)), string(got), "golden %s (rerun with -update)", path)
 }
 
-// describe dumps what the parser understood, one fact per line.
 func describe(f *resolvconf.File) []byte {
 	var b bytes.Buffer
 	for _, a := range f.Nameservers() {
@@ -127,8 +125,6 @@ func TestParse_tooLarge(t *testing.T) {
 	require.ErrorIs(t, err, resolvconf.ErrTooLarge)
 }
 
-// nonNameserver returns the lines that are not nameserver directives,
-// without their final "\n" (appending may add one to the last line).
 func nonNameserver(t *testing.T, b []byte) []string {
 	t.Helper()
 	var out []string

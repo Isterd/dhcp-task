@@ -26,7 +26,6 @@ const (
 
 var errInjected = errors.New("injected")
 
-// fakeSource is an in-memory Source driven by the test.
 type fakeSource struct {
 	events chan fsnotify.Event
 	errs   chan error
@@ -71,13 +70,11 @@ func (s *fakeSource) addCalls() int {
 	return s.adds
 }
 
-// harness runs a Watcher on a fake source inside a synctest bubble.
 type harness struct {
 	src    *fakeSource
 	w      *watcher.Watcher
 	cancel context.CancelFunc
-	// wait returns Run's result; it blocks until Run returns.
-	wait func() error
+	wait   func() error
 }
 
 func start(t *testing.T, src *fakeSource) *harness {
@@ -97,7 +94,6 @@ func start(t *testing.T, src *fakeSource) *harness {
 	return h
 }
 
-// signals counts the signals pending right now, after the bubble settles.
 func (h *harness) signals() int {
 	synctest.Wait()
 	n := 0
@@ -118,8 +114,6 @@ func (h *harness) event(name string, op fsnotify.Op) {
 	h.src.events <- fsnotify.Event{Name: name, Op: op}
 }
 
-// startDrained starts the watcher and consumes the signal it sends once the
-// watch is in place.
 func startDrained(t *testing.T) *harness {
 	t.Helper()
 	h := start(t, newFakeSource())
@@ -234,7 +228,6 @@ func TestWatcher_dirRemoved(t *testing.T) {
 	})
 }
 
-// Every goroutine stops on cancel; the signal channel is closed.
 func TestWatcher_stop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

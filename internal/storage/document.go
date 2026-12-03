@@ -15,14 +15,11 @@ import (
 )
 
 const (
-	// schemaVersion is the on-disk format this build writes and reads.
-	schemaVersion = 1
-	// maxDocumentSize: anything bigger is corruption, not data.
+	schemaVersion   = 1
 	maxDocumentSize = 1 << 20
 	checksumPrefix  = "sha256:"
 )
 
-// Reasons a copy is rejected. They end up in logs, not in the API.
 var (
 	errTooLarge      = errors.New("document exceeds the size limit")
 	errNewerSchema   = errors.New("document has a newer schema version")
@@ -30,13 +27,10 @@ var (
 	errBadChecksum   = errors.New("checksum mismatch")
 	errTrailingData  = errors.New("trailing data after the document")
 	errInvalidServer = errors.New("invalid server address")
-	// errRead: the bytes could not be read at all; that says nothing about
-	// whether the copy is valid.
-	errRead = errors.New("read state document")
+	errRead          = errors.New("read state document")
 )
 
-// document is the JSON state file, fs-durability §3. Field order is the
-// canonical order used for the checksum: do not reorder.
+// Field order is the canonical checksum order: do not reorder.
 type document struct {
 	SchemaVersion int       `json:"schema_version"`
 	Generation    uint64    `json:"generation"`
@@ -46,8 +40,6 @@ type document struct {
 	Checksum      string    `json:"checksum"`
 }
 
-// encode serializes s with its checksum. The file is indented for humans;
-// the checksum covers the canonical compact form with an empty checksum.
 func encode(s dns.State) ([]byte, error) {
 	doc := document{
 		SchemaVersion: schemaVersion,
@@ -74,7 +66,6 @@ func encode(s dns.State) ([]byte, error) {
 	return append(out, '\n'), nil
 }
 
-// decode parses and verifies a state document.
 func decode(r io.Reader) (dns.State, error) {
 	raw, err := io.ReadAll(io.LimitReader(r, maxDocumentSize+1))
 	if err != nil {
@@ -90,7 +81,7 @@ func decode(r io.Reader) (dns.State, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return dns.State{}, fmt.Errorf("parse state document: %w", err)
 	}
-	// More() would accept a stray "}" or "]"; only whitespace may follow.
+	// More() would accept a stray "}"; only whitespace may follow.
 	if err := dec.Decode(&json.RawMessage{}); !errors.Is(err, io.EOF) {
 		return dns.State{}, errTrailingData
 	}
@@ -102,7 +93,6 @@ func decode(r io.Reader) (dns.State, error) {
 	return toState(doc)
 }
 
-// verify checks the schema version and the checksum of doc.
 func verify(doc document) error {
 	switch {
 	case doc.SchemaVersion > schemaVersion:
@@ -142,8 +132,7 @@ func toState(doc document) (dns.State, error) {
 	return s, nil
 }
 
-// checksum is the sha256 of the canonical serialization of doc, which must
-// have an empty Checksum. Writing and verifying both call this function.
+// checksum covers the compact form with an empty Checksum field.
 func checksum(doc document) (string, error) {
 	canonical, err := json.Marshal(doc)
 	if err != nil {

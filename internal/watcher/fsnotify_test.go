@@ -14,8 +14,6 @@ import (
 	"github.com/yadro/dnsmgr/internal/watcher/watchertest"
 )
 
-// Real fsnotify cannot run in a synctest bubble (go-testing §5): these
-// tests prove the wiring with the kernel using Eventually.
 const (
 	eventually = 5 * time.Second
 	tick       = 10 * time.Millisecond
@@ -32,7 +30,6 @@ func startReal(t *testing.T, path string) *watcher.Watcher {
 		cancel()
 		require.NoError(t, <-done)
 	})
-	// The first signal means the watch is in place.
 	select {
 	case <-w.Signals():
 	case <-time.After(eventually):
@@ -58,8 +55,6 @@ func TestWatcher_modes(t *testing.T) {
 			t.Helper()
 			watchertest.InPlace(t, path, watchertest.Content(t, "10.0.0.2"))
 		}},
-		// The pause itself is proven with a fake clock in TestWatcher_partialWrite;
-		// here the two writes come back to back.
 		{name: "inplace_two_writes", write: func(t *testing.T, path string, _ []byte) {
 			t.Helper()
 			pause := make(chan struct{})

@@ -1,3 +1,4 @@
+// Package resolvfile reads, fingerprints and writes the managed resolv.conf.
 package resolvfile
 
 import (
@@ -20,38 +21,29 @@ type Mode string
 
 // Apply modes, as in the apply_mode config key.
 const (
-	// ModeAuto renames over the file and falls back to an in-place write
-	// when rename fails with EBUSY or EXDEV, or the temp file cannot be
-	// created in a read-only directory (EROFS): a bind-mounted file.
-	ModeAuto Mode = "auto"
-	// ModeRename only renames.
-	ModeRename Mode = "rename"
-	// ModeInPlace always truncates and writes the file itself.
+	// ModeAuto falls back to an in-place write for a bind-mounted file.
+	ModeAuto    Mode = "auto"
+	ModeRename  Mode = "rename"
 	ModeInPlace Mode = "inplace"
 )
 
+// MaxSize bounds what Read accepts.
 const (
-	// MaxSize bounds what Read accepts; a larger file is not a resolv.conf.
-	MaxSize = 1 << 20
-	// newFilePerm is the mode of a resolv.conf that did not exist.
+	MaxSize     = 1 << 20
 	newFilePerm = 0o644
 )
 
-// Fingerprint identifies file content: "sha256:<hex>", or Absent.
+// Fingerprint is "sha256:<hex>" of the content, or Absent.
 type Fingerprint string
 
 // Absent is the fingerprint of a missing file.
 const Absent Fingerprint = "absent"
 
+// Errors of Read, Apply and New.
 var (
-	// ErrSymlink means the path is a symlink: another subsystem owns the
-	// file and Apply refuses to write it.
-	ErrSymlink = errors.New("resolv.conf is a symlink")
-	// ErrNotRegular means the path is neither a regular file nor a symlink.
-	ErrNotRegular = errors.New("resolv.conf is not a regular file")
-	// ErrTooLarge means the file exceeds MaxSize.
-	ErrTooLarge = errors.New("resolv.conf exceeds the size limit")
-	// ErrUnknownMode is returned by New for an unsupported Mode.
+	ErrSymlink     = errors.New("resolv.conf is a symlink")
+	ErrNotRegular  = errors.New("resolv.conf is not a regular file")
+	ErrTooLarge    = errors.New("resolv.conf exceeds the size limit")
 	ErrUnknownMode = errors.New("unknown apply mode")
 )
 
@@ -62,29 +54,25 @@ func Of(content []byte) Fingerprint {
 	return Fingerprint("sha256:" + hex.EncodeToString(sum[:]))
 }
 
-// FS is the file system the package works on. atomicwrite.OS implements it;
-// tests use atomicwritetest.FaultFS.
+// FS is the writer's FS plus reads.
 type FS interface {
 	atomicwrite.FS
 	OpenRead(name string, flag int) (fs.File, error)
 	Readlink(name string) (string, error)
 }
 
-// Snapshot is the state of the file at one moment.
+// Snapshot is the file at one moment.
 type Snapshot struct {
-	// Exists is false when nothing readable is at the path (no file, or a
-	// dangling symlink). Content is nil then and Fingerprint is Absent.
+	// Exists is false for no file or a dangling symlink.
 	Exists      bool
 	Content     []byte
 	Fingerprint Fingerprint
-	// Symlink is true when the path itself is a symlink; Target is where it
-	// points. Content is read through the link.
+	// Content of a symlink is read through it.
 	Symlink bool
 	Target  string
 }
 
-// File is the managed resolv.conf. It is safe for concurrent use, but
-// callers serialize Apply with their own write lock.
+// File is safe for concurrent use; callers serialize Apply themselves.
 type File struct {
 	path     string
 	mode     Mode
@@ -94,7 +82,7 @@ type File struct {
 	warnOnce sync.Once
 }
 
-// New returns a File for path. fsys is atomicwrite.OS{} in production.
+// New returns a File for path.
 func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 	switch mode {
 	case ModeAuto, ModeRename, ModeInPlace:
@@ -108,12 +96,9 @@ func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 // Path is the managed path.
 func (f *File) Path() string { return f.path }
 
-// Read returns what is at the path now.
-//
-// The file is opened with O_NONBLOCK, and with O_NOFOLLOW unless Lstat saw
-// a symlink, and its type is checked on the open descriptor: a FIFO or a
-// symlink swapped in after Lstat can neither block the read (which runs
-// under the service's write lock) nor be read as if it were our file.
+// Read opens with O_NONBLOCK, and O_NOFOLLOW unless Lstat saw a symlink, and
+// checks the type on the descriptor: it runs under the service lock, so a
+// swapped-in FIFO must not block it.
 func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, fmt.Errorf("read %s: %w", f.path, err)
@@ -140,13 +125,11 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	r, err := f.fsys.OpenRead(f.path, flags)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		// A dangling link, or the file was removed after Lstat.
 		snap.Fingerprint = Absent
 
 		return snap, nil
 	case err != nil:
-		// ELOOP here: the path became a symlink after Lstat; the next
-		// observation sees it as such.
+		// ELOOP: the path became a symlink after Lstat.
 		return Snapshot{}, fmt.Errorf("open %s: %w", f.path, err)
 	}
 	defer func() { _ = r.Close() }()
@@ -160,14 +143,9 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	return snap, nil
 }
 
-// Apply writes content to the file according to the mode and returns its
-// fingerprint. It refuses a symlink seen by its own check (ErrSymlink); a
-// symlink or other non-regular file that appears after that check is
-// refused by the writer (atomicwrite.ErrNotRegular, or ELOOP from
-// O_NOFOLLOW). Callers map ErrSymlink to "unmanaged" and the late cases to
-// an ordinary apply failure, as the spec's race row says. A write whose
-// directory fsync failed has still replaced the content
-// and counts as done.
+// Apply refuses a symlink (ErrSymlink). One that appears after the check fails
+// as ErrNotRegular or ELOOP, an ordinary apply failure. A write whose dir
+// fsync failed counts as done.
 func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("apply %s: %w", f.path, err)
@@ -193,8 +171,7 @@ func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
 	return Of(content), nil
 }
 
-// RemoveStale deletes temp files a crash left next to the file; call it once
-// at startup.
+// RemoveStale deletes temp files a crash left next to the file.
 func (f *File) RemoveStale() ([]string, error) {
 	removed, err := f.w.RemoveStale(f.path)
 	if err != nil {
@@ -204,7 +181,6 @@ func (f *File) RemoveStale() ([]string, error) {
 	return removed, nil
 }
 
-// readRegular reads an opened file after checking that it is a regular one.
 func readRegular(r fs.File, path string) ([]byte, error) {
 	info, err := r.Stat()
 	if err != nil {
@@ -231,8 +207,7 @@ func (f *File) write(content []byte) error {
 	}
 
 	err := f.w.Replace(f.path, content, newFilePerm)
-	// After ErrNotDurable the content is already in place, whatever errno
-	// the dir fsync gave (EROFS after an ext4 remount-ro): no fallback.
+	// After ErrNotDurable the content is in place whatever the errno: no fallback.
 	if f.mode == ModeRename || errors.Is(err, atomicwrite.ErrNotDurable) || !bindMounted(err) {
 		return err //nolint:wrapcheck // wrapped by Apply
 	}
@@ -245,9 +220,7 @@ func (f *File) write(content []byte) error {
 	return f.w.WriteInPlace(f.path, content, newFilePerm) //nolint:wrapcheck // wrapped by Apply
 }
 
-// bindMounted reports a Replace failure that a bind-mounted file explains:
-// rename onto it fails with EBUSY or EXDEV, and with a read-only directory
-// (docker --read-only) the temp file cannot even be created (EROFS).
+// EROFS: docker --read-only leaves the bind-mounted file writable.
 func bindMounted(err error) bool {
 	return errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.EROFS)
 }

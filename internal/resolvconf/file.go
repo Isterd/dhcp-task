@@ -1,3 +1,6 @@
+// Package resolvconf parses and renders resolv.conf losslessly. Nameserver
+// lines follow glibc res_init.c: keyword at column 0 followed by a space or
+// tab, value up to a space, tab or newline (so a CRLF line is malformed).
 package resolvconf
 
 import (
@@ -7,13 +10,13 @@ import (
 	"net/netip"
 )
 
-// MaxSize bounds the input; a larger resolv.conf is not a configuration.
+// MaxSize bounds the input of Parse.
 const MaxSize = 1 << 20
 
-// ErrTooLarge is returned by Parse for input over MaxSize.
+// ErrTooLarge is returned for input over MaxSize.
 var ErrTooLarge = errors.New("resolv.conf exceeds the size limit")
 
-// Reasons a nameserver line is malformed.
+// Reasons in Malformed.
 const (
 	ReasonNoAddress      = "no address"
 	ReasonCarriageReturn = "carriage return in value (CRLF line), glibc ignores it"
@@ -22,35 +25,27 @@ const (
 
 const keyword = "nameserver"
 
-// Malformed describes a nameserver line that resolvers ignore.
+// Malformed is a nameserver line resolvers ignore.
 type Malformed struct {
-	// Line is the 1-based line number.
-	Line int
-	// Value is the raw value after the keyword.
-	Value string
-	// Reason is one of the Reason* constants.
+	Line   int
+	Value  string
 	Reason string
 }
 
-// File is a parsed resolv.conf. It is immutable: WithNameservers returns a
-// new File.
+// File is immutable: WithNameservers returns a new File.
 type File struct {
 	lines []line
 }
 
 type line struct {
-	// text is the line's bytes including its "\n", if any.
-	text []byte
-	// nameserver: the line is a nameserver directive (valid or not).
+	text       []byte
 	nameserver bool
 	addr       netip.Addr
-	// value and reason are set for a malformed nameserver line.
-	value  string
-	reason string
+	value      string
+	reason     string
 }
 
-// Parse splits b into lines and interprets the nameserver lines. It fails
-// only for input over MaxSize.
+// Parse fails only for input over MaxSize.
 func Parse(b []byte) (*File, error) {
 	if len(b) > MaxSize {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, len(b))
@@ -100,8 +95,7 @@ func parseLine(text []byte) line {
 	return l
 }
 
-// Nameservers returns the addresses of the valid nameserver lines in file
-// order, including those after the third that glibc ignores (MAXNS).
+// Nameservers includes the ones after the third that glibc ignores (MAXNS).
 func (f *File) Nameservers() []netip.Addr {
 	var out []netip.Addr
 	for _, l := range f.lines {
@@ -125,12 +119,8 @@ func (f *File) Malformed() []Malformed {
 	return out
 }
 
-// WithNameservers returns a copy of f whose nameserver lines are exactly
-// addrs: the new lines take the place of the first nameserver line
-// (malformed ones included) and every other nameserver line is dropped.
-// Without a nameserver line they are appended, after adding a final
-// newline if the file lacked one. All other lines keep their bytes. New
-// lines always end in "\n": a "\r" would make glibc ignore them.
+// WithNameservers puts addrs at the first nameserver line and drops the other
+// nameserver lines. New lines end in "\n": a "\r" would make glibc ignore them.
 func (f *File) WithNameservers(addrs []netip.Addr) *File {
 	fresh := make([]line, 0, len(addrs))
 	for _, a := range addrs {

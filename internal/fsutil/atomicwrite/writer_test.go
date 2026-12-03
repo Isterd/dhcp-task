@@ -22,7 +22,6 @@ var errInjected = errors.New("injected")
 func writeFile(t *testing.T, path, content string, perm fs.FileMode) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(path, []byte(content), perm))
-	// WriteFile is subject to umask; set the mode the test asked for.
 	require.NoError(t, os.Chmod(path, perm))
 }
 
@@ -34,7 +33,6 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// assertNoTemp checks that no temp file of the writer is left in dir.
 func assertNoTemp(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -182,7 +180,6 @@ func TestWriter_WriteInPlace_newFile(t *testing.T) {
 	path := filepath.Join(dir, "resolv.conf")
 	fsys := atomicwritetest.New(atomicwrite.OS{})
 
-	// 0o666 would lose bits to any usual umask without the explicit chmod.
 	require.NoError(t, atomicwrite.New(fsys).WriteInPlace(path, []byte("x\n"), 0o666))
 
 	info, err := os.Stat(path)
@@ -287,7 +284,6 @@ func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	err := atomicwrite.New(atomicwrite.OS{}).WriteInPlace(link, []byte("ours\n"), 0o644)
 	require.ErrorIs(t, err, atomicwrite.ErrNotRegular)
 
-	// The symlink appears between the check and the open.
 	race := filepath.Join(dir, "racy.conf")
 	fsys := atomicwritetest.New(atomicwrite.OS{}).
 		FailPath(atomicwritetest.OpLstat, race, 1, os.ErrNotExist)

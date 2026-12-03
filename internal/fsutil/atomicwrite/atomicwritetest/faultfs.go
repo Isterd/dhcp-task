@@ -1,4 +1,4 @@
-// Package atomicwritetest provides a fault-injecting atomicwrite.FS for tests.
+// Package atomicwritetest provides a fault-injecting FS for tests.
 package atomicwritetest
 
 import (
@@ -9,10 +9,10 @@ import (
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 )
 
-// Op names an operation that FaultFS can fail.
+// Op names an operation FaultFS can fail.
 type Op string
 
-// Operations FaultFS counts and can fail.
+// Operations FaultFS can fail.
 const (
 	OpCreateTemp Op = "CreateTemp"
 	OpOpenFile   Op = "OpenFile"
@@ -34,8 +34,7 @@ const (
 	OpClose      Op = "Close"
 )
 
-// Base is the file system FaultFS wraps: the writer's FS plus the read and
-// mkdir calls the state store uses. atomicwrite.OS implements it.
+// Base is what FaultFS wraps; atomicwrite.OS implements it.
 type Base interface {
 	atomicwrite.FS
 	Open(name string) (fs.File, error)
@@ -46,7 +45,7 @@ type Base interface {
 	OpenRead(name string, flag int) (fs.File, error)
 }
 
-// Owner is the uid/gid passed to a Chown call.
+// Owner is the uid and gid of a Chown call.
 type Owner struct {
 	UID, GID int
 }
@@ -59,14 +58,9 @@ type rule struct {
 	seen   int
 }
 
-// FaultFS wraps a real FS and fails chosen calls.
-//
-// Every call is matched against the name it works on: the file or directory
-// argument, the new path for Rename, the directory for CreateTemp and the
-// file's own name for operations on an open file. FailPath(op, path, n,
-// err) makes the n-th (1-based) call of op on path or anything below it
-// (path + "/..."), counted from the moment the rule is added, return err;
-// Fail matches every name. It is safe for concurrent use.
+// FaultFS wraps a real FS and fails chosen calls. A call is matched by the
+// name it works on: the path argument, the new path for Rename, the dir for
+// CreateTemp, the file name for operations on an open file.
 type FaultFS struct {
 	base Base
 
@@ -78,17 +72,17 @@ type FaultFS struct {
 	readFlags  []int
 }
 
-// New wraps base; pass atomicwrite.OS{} to work on t.TempDir().
+// New wraps base.
 func New(base Base) *FaultFS {
 	return &FaultFS{base: base, calls: map[Op]int{}}
 }
 
-// Fail makes the n-th call of op return err.
+// Fail makes the n-th call of op, on any name, return err.
 func (f *FaultFS) Fail(op Op, n int, err error) *FaultFS {
 	return f.FailPath(op, "", n, err)
 }
 
-// FailPath makes the n-th call of op on a name with the given prefix
+// FailPath makes the n-th call of op on path or below it, counted from now,
 // return err.
 func (f *FaultFS) FailPath(op Op, prefix string, n int, err error) *FaultFS {
 	f.mu.Lock()
@@ -99,7 +93,7 @@ func (f *FaultFS) FailPath(op Op, prefix string, n int, err error) *FaultFS {
 	return f
 }
 
-// ShortWrite makes every Write report one byte less than it was given.
+// ShortWrite makes every Write report one byte less than given.
 func (f *FaultFS) ShortWrite() *FaultFS {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -117,7 +111,7 @@ func (f *FaultFS) Calls(op Op) int {
 	return f.calls[op]
 }
 
-// Chowns returns the arguments of every Chown call, in order.
+// Chowns returns the arguments of every Chown call.
 func (f *FaultFS) Chowns() []Owner {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -125,7 +119,7 @@ func (f *FaultFS) Chowns() []Owner {
 	return append([]Owner(nil), f.chowns...)
 }
 
-// CreateTemp implements atomicwrite.FS.
+// CreateTemp passes the call through unless a rule fails it.
 func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
 	if err := f.hit(OpCreateTemp, dir); err != nil {
 		return nil, err
@@ -138,7 +132,7 @@ func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
 	return &faultFile{File: file, fs: f}, nil
 }
 
-// OpenFile implements atomicwrite.FS.
+// OpenFile passes the call through unless a rule fails it.
 func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite.File, error) {
 	if err := f.hit(OpOpenFile, name); err != nil {
 		return nil, err
@@ -151,7 +145,7 @@ func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite
 	return &faultFile{File: file, fs: f}, nil
 }
 
-// Open implements atomicwrite.FS.
+// Open passes the call through unless a rule fails it.
 func (f *FaultFS) Open(name string) (fs.File, error) {
 	if err := f.hit(OpOpen, name); err != nil {
 		return nil, err
@@ -164,7 +158,7 @@ func (f *FaultFS) Open(name string) (fs.File, error) {
 	return &faultReader{File: file, fs: f, name: name}, nil
 }
 
-// Lstat implements atomicwrite.FS.
+// Lstat passes the call through unless a rule fails it.
 func (f *FaultFS) Lstat(name string) (fs.FileInfo, error) {
 	if err := f.hit(OpLstat, name); err != nil {
 		return nil, err
@@ -173,7 +167,7 @@ func (f *FaultFS) Lstat(name string) (fs.FileInfo, error) {
 	return f.base.Lstat(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// Stat implements atomicwrite.FS.
+// Stat passes the call through unless a rule fails it.
 func (f *FaultFS) Stat(name string) (fs.FileInfo, error) {
 	if err := f.hit(OpStat, name); err != nil {
 		return nil, err
@@ -182,7 +176,7 @@ func (f *FaultFS) Stat(name string) (fs.FileInfo, error) {
 	return f.base.Stat(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// Mkdir implements atomicwrite.FS.
+// Mkdir passes the call through unless a rule fails it.
 func (f *FaultFS) Mkdir(name string, perm fs.FileMode) error {
 	if err := f.hit(OpMkdir, name); err != nil {
 		return err
@@ -191,7 +185,7 @@ func (f *FaultFS) Mkdir(name string, perm fs.FileMode) error {
 	return f.base.Mkdir(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// MkdirAll implements atomicwrite.FS.
+// MkdirAll passes the call through unless a rule fails it.
 func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	if err := f.hit(OpMkdirAll, name); err != nil {
 		return err
@@ -200,7 +194,7 @@ func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	return f.base.MkdirAll(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// ReadFlags returns the flag argument of every OpenRead call, in order.
+// ReadFlags returns the flags of every OpenRead call.
 func (f *FaultFS) ReadFlags() []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -208,7 +202,7 @@ func (f *FaultFS) ReadFlags() []int {
 	return append([]int(nil), f.readFlags...)
 }
 
-// OpenRead implements Base; it counts as OpOpen, and reads as OpRead.
+// OpenRead counts as OpOpen; reads count as OpRead.
 func (f *FaultFS) OpenRead(name string, flag int) (fs.File, error) {
 	f.mu.Lock()
 	f.readFlags = append(f.readFlags, flag)
@@ -224,7 +218,7 @@ func (f *FaultFS) OpenRead(name string, flag int) (fs.File, error) {
 	return &faultReader{File: file, fs: f, name: name}, nil
 }
 
-// Readlink implements Base.
+// Readlink passes the call through unless a rule fails it.
 func (f *FaultFS) Readlink(name string) (string, error) {
 	if err := f.hit(OpReadlink, name); err != nil {
 		return "", err
@@ -233,7 +227,7 @@ func (f *FaultFS) Readlink(name string) (string, error) {
 	return f.base.Readlink(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// Rename implements atomicwrite.FS.
+// Rename passes the call through unless a rule fails it.
 func (f *FaultFS) Rename(oldpath, newpath string) error {
 	if err := f.hit(OpRename, newpath); err != nil {
 		return err
@@ -242,7 +236,7 @@ func (f *FaultFS) Rename(oldpath, newpath string) error {
 	return f.base.Rename(oldpath, newpath) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// Remove implements atomicwrite.FS.
+// Remove passes the call through unless a rule fails it.
 func (f *FaultFS) Remove(name string) error {
 	if err := f.hit(OpRemove, name); err != nil {
 		return err
@@ -251,7 +245,7 @@ func (f *FaultFS) Remove(name string) error {
 	return f.base.Remove(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// ReadDir implements atomicwrite.FS.
+// ReadDir passes the call through unless a rule fails it.
 func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err := f.hit(OpReadDir, name); err != nil {
 		return nil, err
@@ -260,7 +254,7 @@ func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	return f.base.ReadDir(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
-// SyncDir implements atomicwrite.FS.
+// SyncDir passes the call through unless a rule fails it.
 func (f *FaultFS) SyncDir(dir string) error {
 	if err := f.hit(OpSyncDir, dir); err != nil {
 		return err
@@ -274,7 +268,6 @@ func (f *FaultFS) hit(op Op, name string) error {
 	defer f.mu.Unlock()
 
 	f.calls[op]++
-	// Every matching rule sees the call, even when an earlier one fires.
 	var err error
 	for _, r := range f.rules {
 		if r.op != op || !under(name, r.prefix) {
@@ -289,7 +282,6 @@ func (f *FaultFS) hit(op Op, name string) error {
 	return err
 }
 
-// under reports whether name is path itself or inside it; "" matches all.
 func under(name, path string) bool {
 	return path == "" || name == path || strings.HasPrefix(name, strings.TrimSuffix(path, "/")+"/")
 }
@@ -352,7 +344,6 @@ func (f *faultFile) Sync() error {
 
 func (f *faultFile) Close() error {
 	if err := f.fs.hit(OpClose, f.Name()); err != nil {
-		// Still release the descriptor, like a real failed close does.
 		_ = f.File.Close()
 
 		return err

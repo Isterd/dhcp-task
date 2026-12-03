@@ -11,7 +11,6 @@ import (
 	"syscall"
 )
 
-// tempSuffix ends every temp file name, so leftovers can be found.
 const tempSuffix = ".tmp"
 
 // Writer writes files through an FS.
@@ -19,19 +18,13 @@ type Writer struct {
 	fsys FS
 }
 
-// New returns a Writer on fsys. Use OS{} in production.
+// New returns a Writer on fsys.
 func New(fsys FS) *Writer {
 	return &Writer{fsys: fsys}
 }
 
-// Replace atomically replaces path with data.
-//
-// The mode and, when possible, the owner of an existing target are kept;
-// a new target gets perm. A target that is not a regular file (a symlink
-// owned by another subsystem) is refused with ErrNotRegular. A crash at any
-// point leaves either the old or the new content at path. On error the temp
-// file is removed; an error wrapping ErrNotDurable means the new content is
-// already in place.
+// Replace keeps the mode and owner of an existing target. An error wrapping
+// ErrNotDurable means the new content is already in place.
 func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
 
@@ -47,10 +40,8 @@ func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error)
 	tmpName := tmp.Name()
 
 	defer func() {
-		// Once the rename is done tmpName is cleared: the temp file no
-		// longer exists and removing the name could hit an unrelated file.
+		// After the rename tmpName is cleared: the name may belong to another file now.
 		if err != nil && tmpName != "" {
-			// Best effort: the original error is what matters.
 			_ = w.fsys.Remove(tmpName)
 		}
 	}()
@@ -69,24 +60,16 @@ func (w *Writer) Replace(path string, data []byte, perm fs.FileMode) (err error)
 	return nil
 }
 
-// WriteInPlace truncates path and writes data with a single write call.
-//
-// It refuses a target that is not a regular file (ErrNotRegular) and never
-// follows a symlink at path. Readers may observe an empty or partial
-// file while it runs; use it only where Replace cannot work (bind mounts).
-// A missing target is created with perm.
+// WriteInPlace is for bind-mounted files that cannot be renamed over. Readers
+// may see an empty or partial file while it runs.
 func (w *Writer) WriteInPlace(path string, data []byte, perm fs.FileMode) error {
 	info, statErr := w.fsys.Lstat(path)
 	created := errors.Is(statErr, fs.ErrNotExist)
 	if statErr == nil && !info.Mode().IsRegular() {
-		// A FIFO would block the open; a symlink belongs to someone else.
-		// O_NOFOLLOW below still guards the race with a new symlink.
 		return fmt.Errorf("write %s in place (%s): %w", path, info.Mode().Type(), ErrNotRegular)
 	}
 
-	// O_NONBLOCK: a FIFO swapped in after Lstat fails the open (ENXIO)
-	// instead of blocking it; the type is then checked on the descriptor.
-	// O_TRUNC does not apply to a FIFO, so nothing is lost before the check.
+	// O_NONBLOCK: a FIFO swapped in after Lstat fails the open instead of blocking.
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 	f, err := w.fsys.OpenFile(path, flags, perm)
 	if err != nil {
@@ -112,8 +95,7 @@ func (w *Writer) WriteInPlace(path string, data []byte, perm fs.FileMode) error 
 	return nil
 }
 
-// RemoveStale deletes temp files that Replace left next to path after a
-// crash, and returns their names.
+// RemoveStale deletes temp files a crash left next to path.
 func (w *Writer) RemoveStale(path string) ([]string, error) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
 
@@ -139,7 +121,7 @@ func (w *Writer) RemoveStale(path string) ([]string, error) {
 	return removed, nil
 }
 
-// TempPattern is the os.CreateTemp pattern Replace uses for base.
+// TempPattern is the os.CreateTemp pattern Replace uses.
 func TempPattern(base string) string {
 	return "." + base + ".*" + tempSuffix
 }
@@ -148,8 +130,6 @@ type fileOwner struct {
 	uid, gid int
 }
 
-// targetAttrs returns the mode to give the new file and the owner to copy,
-// if the target exists.
 func (w *Writer) targetAttrs(path string, perm fs.FileMode) (fs.FileMode, *fileOwner, error) {
 	info, err := w.fsys.Lstat(path)
 	switch {
@@ -171,11 +151,9 @@ func (w *Writer) targetAttrs(path string, perm fs.FileMode) (fs.FileMode, *fileO
 	return info.Mode().Perm(), owner, nil
 }
 
-// fillTemp writes data to tmp, sets its mode and owner, fsyncs and closes it.
 func fillTemp(tmp File, data []byte, mode fs.FileMode, owner *fileOwner) error {
 	name := tmp.Name()
 	fail := func(step string, err error) error {
-		// The step already failed; the close error adds nothing.
 		_ = tmp.Close()
 
 		return fmt.Errorf("%s %s: %w", step, name, err)
@@ -188,8 +166,7 @@ func fillTemp(tmp File, data []byte, mode fs.FileMode, owner *fileOwner) error {
 		return fail("chmod", err)
 	}
 	if owner != nil {
-		// Only root may chown; for anyone else the owner already matches or
-		// cannot be changed, which is not a reason to fail the write.
+		// Only root may chown; for others the owner already matches.
 		if err := tmp.Chown(owner.uid, owner.gid); err != nil && !errors.Is(err, syscall.EPERM) {
 			return fail("chown", err)
 		}
@@ -204,12 +181,9 @@ func fillTemp(tmp File, data []byte, mode fs.FileMode, owner *fileOwner) error {
 	return nil
 }
 
-// fillInPlace writes data to an opened target, sets perm if it was just
-// created, fsyncs and closes it.
 func fillInPlace(f File, data []byte, perm fs.FileMode, created bool) error {
 	path := f.Name()
 	fail := func(step string, err error) error {
-		// The step already failed; the close error adds nothing.
 		_ = f.Close()
 
 		return fmt.Errorf("%s %s: %w", step, path, err)
@@ -218,7 +192,7 @@ func fillInPlace(f File, data []byte, perm fs.FileMode, created bool) error {
 		return fail("write", err)
 	}
 	if created {
-		// OpenFile applies the umask; a new file must get exactly perm.
+		// OpenFile applies the umask.
 		if err := f.Chmod(perm); err != nil {
 			return fail("chmod", err)
 		}

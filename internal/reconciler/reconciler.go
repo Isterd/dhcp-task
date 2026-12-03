@@ -1,3 +1,5 @@
+// Package reconciler applies the drift policy on watcher signals, retries
+// failed applies and publishes write health.
 package reconciler
 
 import (
@@ -10,16 +12,14 @@ import (
 	"github.com/yadro/dnsmgr/internal/dns"
 )
 
-// Backoff of enforce and of apply retries; constants by design (spec).
 const (
-	baseDelay = time.Second
-	maxDelay  = 5 * time.Minute
-	factor    = 2
-	// quietReset: this long without external changes resets the backoff.
+	baseDelay  = time.Second
+	maxDelay   = 5 * time.Minute
+	factor     = 2
 	quietReset = 5 * time.Minute
 )
 
-// culprits is logged when the file keeps being rewritten (resolv-conf §3).
+// Logged when DHCP keeps rewriting the file (resolv-conf §3).
 const culprits = "likely a DHCP client rewriting resolv.conf: dhclient (supersede domain-name-servers), " +
 	"NetworkManager ([main] dns=none), dhcpcd (nohook resolv.conf), systemd-networkd ([DHCPv4] UseDNS=no)"
 
@@ -28,10 +28,10 @@ var (
 	errUnknownPolicy = errors.New("unknown drift policy")
 )
 
-// Policy is what to do when the file drifts from desired.
+// Policy is the drift_policy.
 type Policy string
 
-// Drift policies, as in the drift_policy config key.
+// Drift policies.
 const (
 	PolicyReport  Policy = "report"
 	PolicyEnforce Policy = "enforce"
@@ -39,14 +39,10 @@ const (
 
 // Service is what the reconciler needs from dns.Service.
 type Service interface {
-	// Observe reads the file, records an external change if its
-	// fingerprint is new, and returns the result.
 	Observe(ctx context.Context) (dns.Observation, error)
-	// Reapply re-checks the status under the write lock and writes desired
-	// only if the file still needs it.
+	// Reapply re-checks under the write lock and writes only if still needed.
 	Reapply(ctx context.Context) (dns.Observation, error)
-	// CheckWrites catches the backup up and reports whether writes can be
-	// accepted now (nil) or why not.
+	// CheckWrites heals the backup; nil means writes are accepted.
 	CheckWrites(ctx context.Context) error
 }
 
@@ -55,10 +51,9 @@ type Health interface {
 	SetWriteServing(serving bool)
 }
 
-// Config is the reconciler's configuration.
+// Config of the reconciler; CheckInterval is rescan_interval.
 type Config struct {
-	Policy Policy
-	// CheckInterval is how often CheckWrites runs (rescan_interval).
+	Policy        Policy
 	CheckInterval time.Duration
 }
 
@@ -85,8 +80,7 @@ func New(cfg Config, svc Service, health Health, signals <-chan struct{},
 	return &Reconciler{cfg: cfg, svc: svc, health: health, signals: signals, now: now, log: log}, nil
 }
 
-// Run loops until ctx is done; it returns nil then, and an error if the
-// signal channel closes while ctx is still live.
+// Run returns nil on cancellation.
 func (r *Reconciler) Run(ctx context.Context) error {
 	l := &loop{r: r, startPending: true, retry: time.NewTimer(time.Hour)}
 	l.retry.Stop()
@@ -119,13 +113,11 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	}
 }
 
-// backoff is a doubling delay with a counter of how often it was used.
 type backoff struct {
 	delay time.Duration
 	count int
 }
 
-// next returns the delay to wait now and doubles the following one.
 func (b *backoff) next() time.Duration {
 	if b.delay == 0 {
 		b.delay = baseDelay
@@ -137,7 +129,6 @@ func (b *backoff) next() time.Duration {
 	return d
 }
 
-// peek returns the delay next would return, without using it.
 func (b *backoff) peek() time.Duration {
 	if b.delay == 0 {
 		return baseDelay
@@ -148,27 +139,21 @@ func (b *backoff) peek() time.Duration {
 
 func (b *backoff) reset() { *b = backoff{} }
 
-// loop is the state of one Run; only Run's goroutine touches it.
 type loop struct {
 	r        *Reconciler
 	retry    *time.Timer
 	pending  bool
 	deadline time.Time // when the armed retry fires
-	// drift backs off enforce against a file rewritten again and again;
-	// applyRetry backs off retries of our own failed applies. They are
-	// separate so that one does not inflate or reset the other.
-	drift      backoff
-	applyRetry backoff
-	// startPending: the startup apply-once (Q7) has not been decided yet.
+	// Separate backoffs so that one does not inflate or reset the other.
+	drift        backoff
+	applyRetry   backoff
 	startPending bool
 	lastExternal time.Time
 	lastReapply  time.Time
 	serving      *bool
 }
 
-// observe asks the service to look at the file. The first successful
-// observation finishes an apply interrupted by a crash (Q7): with desired
-// committed and the file not carrying it, apply once under any policy.
+// The first successful observation decides the startup apply-once (Q7).
 func (l *loop) observe(ctx context.Context) {
 	obs, err := l.r.svc.Observe(ctx)
 	if err != nil {
@@ -188,8 +173,7 @@ func (l *loop) observe(ctx context.Context) {
 	}
 	if obs.ExternalChange {
 		now := l.r.now()
-		// Quiet is measured from the later of the last external change and
-		// our last reapply: the wait we imposed ourselves is not quiet.
+		// Our own wait is not quiet: measure from the later of the two.
 		last := l.lastExternal
 		if l.lastReapply.After(last) {
 			last = l.lastReapply
@@ -216,7 +200,6 @@ func (l *loop) reapply(ctx context.Context) {
 	l.decide(obs)
 }
 
-// decide schedules a reapply when the observation calls for one.
 func (l *loop) decide(obs dns.Observation) {
 	switch {
 	case obs.Status == dns.StatusUnmanaged:
@@ -232,12 +215,8 @@ func (l *loop) decide(obs dns.Observation) {
 	}
 }
 
-// schedule arms the retry timer with b's next delay. A repeat is logged:
-// for drift with the likely culprits, for a failed apply with its error.
-//
-// One timer serves both backoffs: an armed retry is kept unless b wants to
-// run sooner, so a fresh apply failure is not held behind a 5-minute
-// drift wait.
+// One timer serves both backoffs; it is re-armed only to run sooner, so an
+// apply retry is not held behind a 5-minute drift wait.
 func (l *loop) schedule(b *backoff, applyErr error) {
 	now := l.r.now()
 	if l.pending && !now.Add(b.peek()).Before(l.deadline) {
@@ -274,7 +253,6 @@ func (l *loop) checkWrites(ctx context.Context) {
 	l.r.health.SetWriteServing(serving)
 }
 
-// drifted: the file does not carry desired (a missing file counts).
 func drifted(obs dns.Observation) bool {
 	return obs.Status == dns.StatusDrifted || (obs.Status == dns.StatusUnknown && !obs.FileExists)
 }

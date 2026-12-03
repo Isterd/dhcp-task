@@ -30,7 +30,6 @@ var (
 	srvC        = netip.MustParseAddr("10.0.0.3")
 )
 
-// recorder is a slog.Handler that keeps the levels of the records it got.
 type recorder struct {
 	mu     sync.Mutex
 	levels []slog.Level
@@ -69,8 +68,6 @@ type env struct {
 	clock func() time.Time
 }
 
-// newEnv lays out a state dir and an existing backup mount point under
-// t.TempDir(). Mount-point checking is off: a temp dir never is one.
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	root := t.TempDir()
@@ -98,7 +95,6 @@ func (e *env) primary() string   { return e.store().PrimaryPath() }
 func (e *env) backup() string    { return e.store().BackupPath() }
 func (e *env) backupSub() string { return filepath.Dir(e.backup()) }
 
-// load runs Load on a fresh Store, as a restart would.
 func (e *env) load(t *testing.T) dns.State {
 	t.Helper()
 	st, err := e.store().Load(t.Context())
@@ -107,7 +103,6 @@ func (e *env) load(t *testing.T) dns.State {
 	return st
 }
 
-// assertNoTemp checks that no temp file is left in either copy's dir.
 func (e *env) assertNoTemp(t *testing.T) {
 	t.Helper()
 	for _, dir := range []string{e.cfg.StateDir, e.backupSub()} {
@@ -140,7 +135,6 @@ func writeBytes(t *testing.T, path string, b []byte) {
 	require.NoError(t, os.WriteFile(path, b, 0o600))
 }
 
-// save commits servers on top of cur and fails the test on error.
 func save(t *testing.T, s *storage.Store, cur dns.State, servers ...netip.Addr) dns.State {
 	t.Helper()
 	st, err := s.Save(t.Context(), cur, servers)
@@ -157,12 +151,10 @@ func corruptFiles(t *testing.T, path string) []string {
 	return m
 }
 
-// ioErr is an I/O error as the os package reports it.
 func ioErr(errno syscall.Errno) error {
 	return &os.PathError{Op: "open", Path: "state.json", Err: errno}
 }
 
-// newerSchemaDoc is a copy written by a future dnsmgr.
 var newerSchemaDoc = []byte(`{"schema_version": 2, "generation": 99}` + "\n")
 
 // REQ-5: a committed change is in both copies before Save returns, stamped
@@ -203,9 +195,7 @@ func TestStore_Load(t *testing.T) {
 	t.Parallel()
 	both := []netip.Addr{srvA, srvB}
 	tests := []struct {
-		name string
-		// damage turns the layout (gen 1 [A], then gen 2 [A B] in both
-		// copies) into the scenario; gen1 is the gen-1 primary bytes.
+		name        string
 		damage      func(t *testing.T, e *env, gen1 []byte)
 		wantGen     uint64
 		wantServers []netip.Addr
@@ -319,7 +309,6 @@ func TestStore_Load(t *testing.T) {
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
 				require.NoError(t, os.Remove(e.primary()))
-				// The write probe fails: the backup can be read, not written.
 				e.fsys.FailPath(atomicwritetest.OpCreateTemp, e.backupSub(), 1, errInjected)
 			},
 		},
@@ -581,8 +570,7 @@ func TestStore_Save_optionalBackupUnreadable(t *testing.T) {
 func TestStore_Load_crash(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		// fail sets up the fault that interrupts Save(gen 1 [A] → [A B]).
+		name        string
 		fail        func(e *env)
 		wantGen     uint64
 		wantServers []netip.Addr
@@ -600,8 +588,6 @@ func TestStore_Load_crash(t *testing.T) {
 			fail: func(e *env) { e.fsys.FailPath(atomicwritetest.OpSyncDir, e.cfg.StateDir, 1, errInjected) },
 		},
 		{
-			// The accepted outcome when even the compensation fails: the
-			// rejected change is in the primary and wins on restart.
 			name: "compensation_lost", wantGen: 2, wantServers: []netip.Addr{srvA, srvB},
 			fail: func(e *env) {
 				e.fsys.FailPath(atomicwritetest.OpRename, e.backup(), 1, errInjected).
@@ -974,7 +960,6 @@ func TestStore_Available(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, dns.ErrBackupUnavailable)
-			// A probe left behind is swept by the next Load.
 			e.load(t)
 			e.assertNoTemp(t)
 		})

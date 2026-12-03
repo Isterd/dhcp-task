@@ -30,7 +30,6 @@ func external(o dns.Observation) dns.Observation {
 	return o
 }
 
-// fakeService returns scripted observations and records the reapplies.
 type fakeService struct {
 	mu        sync.Mutex
 	observed  dns.Observation // what Observe returns
@@ -109,7 +108,6 @@ func (h *fakeHealth) last() (bool, bool) {
 	return h.history[len(h.history)-1], true
 }
 
-// countWarn counts Warn records.
 type countWarn struct {
 	mu   sync.Mutex
 	warn int
@@ -146,15 +144,12 @@ type harness struct {
 	wait    func() error
 }
 
-// run starts a Reconciler inside the current synctest bubble and lets it
-// settle.
 func run(t *testing.T, policy reconciler.Policy, svc *fakeService) *harness {
 	t.Helper()
 
 	return runService(t, policy, svc, svc)
 }
 
-// runService runs a Reconciler on svc; fake is where the test inspects calls.
 func runService(t *testing.T, policy reconciler.Policy, svc reconciler.Service, fake *fakeService) *harness {
 	t.Helper()
 	h := &harness{svc: fake, health: &fakeHealth{}, log: &countWarn{}, signals: make(chan struct{}, 1)}
@@ -179,7 +174,6 @@ func (h *harness) signal() {
 	synctest.Wait()
 }
 
-// gaps returns the intervals between consecutive times.
 func gaps(ts []time.Time) []time.Duration {
 	var out []time.Duration
 	for i := 1; i < len(ts); i++ {
@@ -239,9 +233,6 @@ func TestReconciler_enforce(t *testing.T) {
 // after 5 minutes without external changes or reapplies.
 func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Parallel()
-	// Identical content rewritten again is a service-level fingerprint
-	// question, proven in internal/dns; here every rewrite is an external
-	// change.
 	for _, name := range []string{"rewritten"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -275,7 +266,6 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("delays_grow", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			// Reapply never fixes the file: the reconciler keeps retrying.
 			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusDrifted, 1)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
@@ -300,7 +290,6 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("holds_at_cap", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			// DHCP rewrites the file right after each of our reapplies.
 			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
@@ -326,7 +315,6 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("apply_failure_during_drift_wait", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			// Reapply never fixes the file: the drift delay climbs to the cap.
 			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusDrifted, 1)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
@@ -335,7 +323,6 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 			synctest.Wait()
 			n := len(svc.reapplies())
 
-			// A user write fails to apply while a long drift wait is armed.
 			pending := obs(dns.StatusDrifted, 2)
 			pending.ApplyPending = true
 			svc.set(func(s *fakeService) { s.observed = pending })
@@ -529,7 +516,6 @@ func TestReconciler_startWithDrift(t *testing.T) {
 	}
 }
 
-// failFirstObserve fails the first Observe, like a transient EIO.
 type failFirstObserve struct {
 	*fakeService
 
@@ -618,7 +604,6 @@ func TestReconciler_writeHealth(t *testing.T) {
 	})
 }
 
-// Every goroutine stops on cancel; a closed signal channel is an error.
 func TestReconciler_stop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

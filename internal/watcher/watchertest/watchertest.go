@@ -1,11 +1,5 @@
-// Package watchertest reproduces how DHCP clients rewrite resolv.conf, for
-// watcher, reconciler and service tests. Keep it in sync with the mode table
-// of the dhcp-simulator skill: when a mode changes, change both in one
-// commit.
-//
-// Writers (Rename, InPlace, InPlacePartial, DeleteCreate, Symlink) are the
-// write styles; NoDNS and WipeDNS are content transformations to combine
-// with any writer. All of them work only on paths under t.TempDir().
+// Package watchertest reproduces how DHCP clients rewrite resolv.conf.
+// Keep it in sync with the mode table of the dhcp-simulator skill.
 package watchertest
 
 import (
@@ -19,11 +13,9 @@ import (
 	"github.com/yadro/dnsmgr/internal/resolvconf"
 )
 
-// filePerm is the usual mode of resolv.conf: resolvers in unprivileged
-// processes must read it.
 const filePerm = 0o644
 
-// Content renders a resolv.conf with a search line and the given servers.
+// Content renders a resolv.conf with a search line and servers.
 func Content(t *testing.T, servers ...string) []byte {
 	t.Helper()
 	addrs := make([]netip.Addr, 0, len(servers))
@@ -36,8 +28,7 @@ func Content(t *testing.T, servers ...string) []byte {
 	return withNameservers(t, []byte("search example.com\n"), addrs)
 }
 
-// Rename models upstream ISC dhclient-script: write a new file next to the
-// target and mv -f it over (new inode).
+// Rename models upstream dhclient-script: mv -f a new file over.
 func Rename(t *testing.T, path string, content []byte) {
 	t.Helper()
 	tmp := path + ".dhclient-new"
@@ -45,16 +36,13 @@ func Rename(t *testing.T, path string, content []byte) {
 	require.NoError(t, os.Rename(tmp, path))
 }
 
-// InPlace models Debian dhclient-script: cat new > target (same inode,
-// truncate then write).
+// InPlace models Debian dhclient-script: cat new > target.
 func InPlace(t *testing.T, path string, content []byte) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(path, content, filePerm))
 }
 
-// InPlacePartial models a slow in-place writer: it truncates the file,
-// writes content[:split], waits for pause, then writes the rest. The test
-// controls the pause through the channel; no timing is involved.
+// InPlacePartial writes content[:split], waits for pause, writes the rest.
 func InPlacePartial(t *testing.T, path string, content []byte, split int, pause <-chan struct{}) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, filePerm) //nolint:gosec // test path
@@ -68,15 +56,14 @@ func InPlacePartial(t *testing.T, path string, content []byte, split int, pause 
 	require.NoError(t, err)
 }
 
-// DeleteCreate models a naive script: rm, then create the file anew.
+// DeleteCreate models rm, then create.
 func DeleteCreate(t *testing.T, path string, content []byte) {
 	t.Helper()
 	require.NoError(t, os.Remove(path))
 	require.NoError(t, os.WriteFile(path, content, filePerm))
 }
 
-// Symlink models systemd-resolved or resolvconf taking over: content goes
-// to target and path becomes a symlink to it (ln -sfn, atomically).
+// Symlink models systemd-resolved taking over: path becomes a link to target.
 func Symlink(t *testing.T, path, target string, content []byte) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(target, content, filePerm))
@@ -85,8 +72,7 @@ func Symlink(t *testing.T, path, target string, content []byte) {
 	require.NoError(t, os.Rename(tmp, path))
 }
 
-// NoDNS models a lease with a domain but no DNS servers: the search line is
-// rewritten and the old nameservers are kept.
+// NoDNS models a lease without DNS: search rewritten, nameservers kept.
 func NoDNS(t *testing.T, content []byte) []byte {
 	t.Helper()
 	f, err := resolvconf.Parse(content)
@@ -95,7 +81,7 @@ func NoDNS(t *testing.T, content []byte) []byte {
 	return withNameservers(t, []byte("search corp.example\n"), f.Nameservers())
 }
 
-// WipeDNS models a client that writes the file without nameserver lines.
+// WipeDNS drops all nameserver lines.
 func WipeDNS(t *testing.T, content []byte) []byte {
 	t.Helper()
 

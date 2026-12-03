@@ -22,7 +22,6 @@ import (
 
 var errInjected = errors.New("injected")
 
-// recorder is a slog.Handler that counts records per level.
 type recorder struct {
 	mu     sync.Mutex
 	levels map[slog.Level]int
@@ -101,7 +100,6 @@ func (e *env) assertNoTemp(t *testing.T) {
 	}
 }
 
-// renameErr is what rename(2) onto a bind-mounted file returns.
 func renameErr(errno syscall.Errno) error {
 	return &os.LinkError{Op: "rename", Old: "tmp", New: "resolv.conf", Err: errno}
 }
@@ -450,8 +448,6 @@ func TestApply_preservesMode(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, [2]uint32{st.Uid, st.Gid}, [2]uint32{ast.Uid, ast.Gid})
 			if mode == resolvfile.ModeRename {
-				// As a non-root user the owner matches anyway; the recorded
-				// chown proves the new inode is given the old owner.
 				want := atomicwritetest.Owner{UID: int(st.Uid), GID: int(st.Gid)}
 				assert.Equal(t, []atomicwritetest.Owner{want}, e.fsys.Chowns())
 			}
