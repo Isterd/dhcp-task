@@ -18,8 +18,15 @@ import (
 
 const errorDomain = "dnsmgr.yadro.com"
 
+// reasonOf checks STATE_CORRUPTED and APPLY_FAILED first: their errors also
+// wrap the cause (a failed backup write, a late symlink), and the client
+// must learn that the change is committed or that writes are latched.
 func reasonOf(err error) (codes.Code, dnsmgrv1.ErrorReason, bool) {
 	switch {
+	case errors.Is(err, dns.ErrStateCorrupted):
+		return codes.Internal, dnsmgrv1.ErrorReason_STATE_CORRUPTED, true
+	case errors.Is(err, dns.ErrApply):
+		return codes.Internal, dnsmgrv1.ErrorReason_APPLY_FAILED, true
 	case errors.Is(err, dns.ErrServerAlreadyExists):
 		return codes.AlreadyExists, dnsmgrv1.ErrorReason_SERVER_ALREADY_EXISTS, true
 	case errors.Is(err, dns.ErrServerNotFound):
@@ -30,13 +37,28 @@ func reasonOf(err error) (codes.Code, dnsmgrv1.ErrorReason, bool) {
 		return codes.FailedPrecondition, dnsmgrv1.ErrorReason_BACKUP_UNAVAILABLE, true
 	case errors.Is(err, dns.ErrResolvConfUnmanaged):
 		return codes.FailedPrecondition, dnsmgrv1.ErrorReason_RESOLV_CONF_UNMANAGED, true
-	case errors.Is(err, dns.ErrApply):
-		return codes.Internal, dnsmgrv1.ErrorReason_APPLY_FAILED, true
-	case errors.Is(err, dns.ErrStateCorrupted):
-		return codes.Internal, dnsmgrv1.ErrorReason_STATE_CORRUPTED, true
 	}
 
 	return codes.Unknown, dnsmgrv1.ErrorReason_ERROR_REASON_UNSPECIFIED, false
+}
+
+// clientMessage keeps internals (paths, OS errors) out of server-side
+// failures; request errors carry only the addresses the client sent.
+func clientMessage(reason dnsmgrv1.ErrorReason, err error) string {
+	switch reason {
+	case dnsmgrv1.ErrorReason_STATE_CORRUPTED:
+		return "state copies diverged; writes are blocked until restart"
+	case dnsmgrv1.ErrorReason_APPLY_FAILED:
+		return "change saved, applying it to resolv.conf failed"
+	case dnsmgrv1.ErrorReason_BACKUP_UNAVAILABLE:
+		return "backup copy unavailable"
+	case dnsmgrv1.ErrorReason_RESOLV_CONF_UNMANAGED:
+		return "resolv.conf is a symlink managed by another subsystem"
+	case dnsmgrv1.ErrorReason_SERVER_ALREADY_EXISTS, dnsmgrv1.ErrorReason_SERVER_NOT_FOUND,
+		dnsmgrv1.ErrorReason_TOO_MANY_SERVERS, dnsmgrv1.ErrorReason_ERROR_REASON_UNSPECIFIED:
+	}
+
+	return err.Error()
 }
 
 // toStatus is the single domain → gRPC error mapping; it logs the error once.
@@ -44,10 +66,16 @@ func toStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 	if inv, ok := errors.AsType[*dns.InvalidServerError](err); ok {
 		return invalidArgument(fmt.Sprintf("servers[%d].address", inv.Index), inv.Reason)
 	}
+	if errors.Is(err, dns.ErrNoServers) {
+		return invalidArgument("servers", err.Error())
+	}
 	if code, reason, ok := reasonOf(err); ok {
-		level := slog.LevelWarn
-		if code == codes.Internal {
+		level := slog.LevelInfo
+		switch {
+		case code == codes.Internal:
 			level = slog.LevelError
+		case code == codes.FailedPrecondition && reason != dnsmgrv1.ErrorReason_TOO_MANY_SERVERS:
+			level = slog.LevelWarn
 		}
 		log.Log(ctx, level, "request failed", "method", method, "reason", reason.String(), "err", err)
 		info := &errdetails.ErrorInfo{Reason: reason.String(), Domain: errorDomain}
@@ -55,7 +83,7 @@ func toStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 			info.Metadata = map[string]string{"generation": strconv.FormatUint(ae.Generation, 10)}
 		}
 
-		return withDetails(status.New(code, err.Error()), info)
+		return withDetails(status.New(code, clientMessage(reason, err)), info)
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return status.FromContextError(err).Err() //nolint:wrapcheck // a gRPC status goes to the client as is

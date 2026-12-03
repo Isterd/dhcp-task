@@ -52,24 +52,21 @@ func NewServer(svc Service, opts Options, now func() time.Time, log *slog.Logger
 	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(
 		recoverer(log),
 		logger(now, log),
-		validating(validator),
+		validating(validator, log),
 	))
-	dnsmgrv1.RegisterDnsReadServiceServer(srv, &readHandler{svc: svc})
-	dnsmgrv1.RegisterDnsWriteServiceServer(srv, &writeHandler{svc: svc, log: log})
-
 	hs := health.NewServer()
-	names := []string{
-		"", dnsmgrv1.DnsReadService_ServiceDesc.ServiceName, dnsmgrv1.DnsWriteService_ServiceDesc.ServiceName,
-	}
-	for _, name := range names {
-		hs.SetServingStatus(name, healthpb.HealthCheckResponse_SERVING)
-	}
+	h := &Health{srv: hs}
+	hs.SetServingStatus(dnsmgrv1.DnsReadService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	// Writes are not served until the first backup check says so.
+	h.SetWriteServing(false)
 	healthpb.RegisterHealthServer(srv, hs)
+	dnsmgrv1.RegisterDnsReadServiceServer(srv, &readHandler{svc: svc})
+	dnsmgrv1.RegisterDnsWriteServiceServer(srv, &writeHandler{svc: svc, log: log, health: h})
 	if opts.Reflection {
 		reflection.Register(srv)
 	}
 
-	return srv, &Health{srv: hs}, nil
+	return srv, h, nil
 }
 
 func recoverer(log *slog.Logger) grpc.UnaryServerInterceptor {
@@ -95,8 +92,8 @@ func logger(now func() time.Time, log *slog.Logger) grpc.UnaryServerInterceptor 
 	}
 }
 
-func validating(v protovalidate.Validator) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+func validating(v protovalidate.Validator, log *slog.Logger) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		msg, ok := req.(proto.Message)
 		if !ok {
 			return next(ctx, req)
@@ -114,6 +111,8 @@ func validating(v protovalidate.Validator) grpc.UnaryServerInterceptor {
 			return nil, withDetails(status.New(codes.InvalidArgument, valErr.Error()), br)
 		}
 		if err != nil {
+			log.ErrorContext(ctx, "validate request", "method", info.FullMethod, "err", err)
+
 			return nil, status.Error(codes.Internal, "validate request")
 		}
 

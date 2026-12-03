@@ -2,6 +2,7 @@ package grpchandler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/netip"
 
@@ -37,8 +38,9 @@ func (h *readHandler) ListServers(
 type writeHandler struct {
 	dnsmgrv1.UnimplementedDnsWriteServiceServer
 
-	svc Service
-	log *slog.Logger
+	svc    Service
+	log    *slog.Logger
+	health *Health
 }
 
 func (h *writeHandler) AddServers(
@@ -46,7 +48,7 @@ func (h *writeHandler) AddServers(
 ) (*dnsmgrv1.AddServersResponse, error) {
 	o, err := h.svc.Add(ctx, addresses(req.GetServers()))
 	if err != nil {
-		return nil, toStatus(ctx, h.log, "AddServers", err)
+		return nil, h.fail(ctx, "AddServers", err)
 	}
 	r := &dnsmgrv1.AddServersResponse{}
 	fill(o, &r.Desired, &r.Applied, &r.Status, &r.StatusReason, &r.Generation, &r.LastExternalChangeAt, &r.ObservedAt)
@@ -59,12 +61,22 @@ func (h *writeHandler) RemoveServers(
 ) (*dnsmgrv1.RemoveServersResponse, error) {
 	o, err := h.svc.Remove(ctx, addresses(req.GetServers()))
 	if err != nil {
-		return nil, toStatus(ctx, h.log, "RemoveServers", err)
+		return nil, h.fail(ctx, "RemoveServers", err)
 	}
 	r := &dnsmgrv1.RemoveServersResponse{}
 	fill(o, &r.Desired, &r.Applied, &r.Status, &r.StatusReason, &r.Generation, &r.LastExternalChangeAt, &r.ObservedAt)
 
 	return r, nil
+}
+
+// fail maps err; a write that met an unavailable backup or the latch takes
+// write health down now instead of at the next periodic check.
+func (h *writeHandler) fail(ctx context.Context, method string, err error) error {
+	if errors.Is(err, dns.ErrStateCorrupted) || errors.Is(err, dns.ErrBackupUnavailable) {
+		h.health.SetWriteServing(false)
+	}
+
+	return toStatus(ctx, h.log, method, err)
 }
 
 func addresses(servers []*dnsmgrv1.DnsServer) []string {
