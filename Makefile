@@ -96,8 +96,11 @@ diagrams: #@makehelp Render docs/specs/*/diagrams/*.puml to SVG (needs plantuml;
 	plantuml -tsvg docs/specs/*/diagrams/*.puml
 
 .PHONY: run-local
-run-local: #@makehelp Run the server with ./.local/ paths
-	mkdir -p .local/etc .local/state .local/backup .local/run
+run-local: build #@makehelp Run dnsmgrd with configs/local.yaml (everything under ./.local/)
+	@mkdir -p .local/etc .local/state .local/backup .local/run
+	@test -e .local/etc/resolv.conf || printf 'search example.com\nnameserver 192.0.2.53\n' > .local/etc/resolv.conf
+	@echo "⇒ dnsctl: $(DIST_DIR)/dnsctl --socket .local/run/grpc.sock list"
+	$(DIST_DIR)/dnsmgrd --config configs/local.yaml
 
 .PHONY: clean
 clean: #@makehelp Clean build artifacts
