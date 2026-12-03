@@ -106,9 +106,11 @@ Rules:
 
 - Initialisms keep their case: `DNS`, `IP`, `ID`, `GRPC`, `URL` (`dnsServerID`, `parseIPAddr`).
 - Receivers: 1–2 letters, consistent within a type.
-- Exported identifiers have English godoc starting with the name.
-- Each package has a `doc.go` with the package comment: what it does and what it deliberately does not do.
-- Comments explain **why** (invariants, ordering, OS quirks), not what the next line does. Put them above the statement, not at the end of an `if` or `return` line.
+- Comments are few and short. The default is no comment.
+- Exported identifiers get **one line** of godoc starting with the name (revive `exported` requires it); grouped `const`/`var` get one line on the block.
+- No `doc.go`: the package comment is one or two lines at the top of the main file.
+- Otherwise comment only a non-obvious **why**: an invariant, an ordering, an OS quirk, a spec decision. One line above the statement. Never restate what the code does, never comment every field or step.
+- Tests: the `// REQ-N: ...` line, nothing else unless the setup is truly non-obvious.
 - `TODO`/`FIXME` are linted by `godox`. Do not leave them in committed code. Write the limitation into the spec's "Ограничения" section instead.
 
 ## 8. Modern Go (1.26)
