@@ -1,4 +1,3 @@
-// Package dns is the domain: desired DNS servers, sync status and use cases.
 package dns
 
 import "errors"

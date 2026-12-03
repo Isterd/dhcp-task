@@ -1,4 +1,3 @@
-// Package atomicwrite replaces files durably: temp file, fsync, rename, dir fsync.
 package atomicwrite
 
 import "errors"

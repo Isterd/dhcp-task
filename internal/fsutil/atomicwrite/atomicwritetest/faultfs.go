@@ -1,4 +1,3 @@
-// Package atomicwritetest provides a fault-injecting FS for tests.
 package atomicwritetest
 
 import (

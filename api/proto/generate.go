@@ -1,4 +1,3 @@
-// Package proto generates Go code for the dnsmgr API.
 package proto
 
 //go:generate buf format -w

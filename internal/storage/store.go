@@ -1,4 +1,3 @@
-// Package storage keeps the desired state in a primary and a backup copy.
 package storage
 
 import (

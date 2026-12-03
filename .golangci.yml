@@ -144,6 +144,10 @@ linters:
     paths:
       - gen/
     rules:
+      # No package comments: the code layout and CLAUDE.md describe packages.
+      - linters:
+          - revive
+        text: "package-comments"
       # Table-driven tests are long by nature; test fakes return ad-hoc errors;
       # test-only flags such as -update are package-level by convention.
       - path: _test\.go

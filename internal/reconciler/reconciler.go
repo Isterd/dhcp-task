@@ -1,5 +1,3 @@
-// Package reconciler applies the drift policy on watcher signals, retries
-// failed applies and publishes write health.
 package reconciler
 
 import (

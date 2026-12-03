@@ -1,5 +1,3 @@
-// Package watchertest reproduces how DHCP clients rewrite resolv.conf.
-// Keep it in sync with the mode table of the dhcp-simulator skill.
 package watchertest
 
 import (

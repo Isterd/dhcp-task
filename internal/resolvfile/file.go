@@ -1,4 +1,3 @@
-// Package resolvfile reads, fingerprints and writes the managed resolv.conf.
 package resolvfile
 
 import (

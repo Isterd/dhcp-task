@@ -1,6 +1,3 @@
-// Package watcher watches the directory of resolv.conf (rename-over replaces the
-// inode, so a watch on the file would be lost) and signals after a debounce,
-// on every rescan and on any fsnotify error.
 package watcher
 
 import (

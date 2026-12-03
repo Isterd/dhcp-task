@@ -1,6 +1,3 @@
-// Package resolvconf parses and renders resolv.conf losslessly. Nameserver
-// lines follow glibc res_init.c: keyword at column 0 followed by a space or
-// tab, value up to a space, tab or newline (so a CRLF line is malformed).
 package resolvconf
 
 import (
@@ -64,6 +61,8 @@ func Parse(b []byte) (*File, error) {
 	return f, nil
 }
 
+// parseLine follows glibc res_init.c: keyword at column 0 followed by a space
+// or tab, value up to a space, tab or newline, so a CRLF line is malformed.
 func parseLine(text []byte) line {
 	l := line{text: text}
 	content := bytes.TrimSuffix(text, []byte("\n"))
