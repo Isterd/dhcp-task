@@ -323,6 +323,30 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 		})
 	})
 
+	t.Run("apply_failure_during_drift_wait", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			// Reapply never fixes the file: the drift delay climbs to the cap.
+			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusDrifted, 1)}
+			h := run(t, reconciler.PolicyEnforce, svc)
+			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
+			h.signal()
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+			n := len(svc.reapplies())
+
+			// A user write fails to apply while a long drift wait is armed.
+			pending := obs(dns.StatusDrifted, 2)
+			pending.ApplyPending = true
+			svc.set(func(s *fakeService) { s.observed = pending })
+			h.signal()
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			assert.Len(t, svc.reapplies(), n+1, "the apply retry is not held behind the drift wait")
+		})
+	})
+
 	t.Run("reset_after_quiet", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -137,13 +137,23 @@ func (b *backoff) next() time.Duration {
 	return d
 }
 
+// peek returns the delay next would return, without using it.
+func (b *backoff) peek() time.Duration {
+	if b.delay == 0 {
+		return baseDelay
+	}
+
+	return b.delay
+}
+
 func (b *backoff) reset() { *b = backoff{} }
 
 // loop is the state of one Run; only Run's goroutine touches it.
 type loop struct {
-	r       *Reconciler
-	retry   *time.Timer
-	pending bool
+	r        *Reconciler
+	retry    *time.Timer
+	pending  bool
+	deadline time.Time // when the armed retry fires
 	// drift backs off enforce against a file rewritten again and again;
 	// applyRetry backs off retries of our own failed applies. They are
 	// separate so that one does not inflate or reset the other.
@@ -224,17 +234,26 @@ func (l *loop) decide(obs dns.Observation) {
 
 // schedule arms the retry timer with b's next delay. A repeat is logged:
 // for drift with the likely culprits, for a failed apply with its error.
+//
+// One timer serves both backoffs: an armed retry is kept unless b wants to
+// run sooner, so a fresh apply failure is not held behind a 5-minute
+// drift wait.
 func (l *loop) schedule(b *backoff, applyErr error) {
-	if l.pending {
+	now := l.r.now()
+	if l.pending && !now.Add(b.peek()).Before(l.deadline) {
 		return
 	}
 	d := b.next()
 	l.pending = true
+	l.deadline = now.Add(d)
 	l.retry.Reset(d)
 	switch {
 	case b == &l.applyRetry:
-		l.r.log.Warn("applying desired to resolv.conf failed, retrying",
-			"attempt", b.count, "next_in", d, "err", applyErr)
+		attrs := []any{"attempt", b.count, "next_in", d}
+		if applyErr != nil {
+			attrs = append(attrs, "err", applyErr)
+		}
+		l.r.log.Warn("applying desired to resolv.conf failed, retrying", attrs...)
 	case b.count > 1:
 		l.r.log.Warn("resolv.conf keeps being rewritten, backing off",
 			"reapplies", b.count, "next_in", d, "hint", culprits)
