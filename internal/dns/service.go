@@ -1,0 +1,358 @@
+package dns
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"slices"
+	"sync"
+	"time"
+)
+
+// ApplyError means the change is committed at Generation but resolv.conf
+// was not written; it matches ErrApply.
+type ApplyError struct {
+	Generation uint64
+	Err        error
+}
+
+func (e *ApplyError) Error() string {
+	return fmt.Sprintf("generation %d committed, apply to resolv.conf failed: %v", e.Generation, e.Err)
+}
+
+func (e *ApplyError) Unwrap() []error { return []error{ErrApply, e.Err} }
+
+// Config of the service.
+type Config struct {
+	MaxServers     int
+	BackupRequired bool
+}
+
+// Service owns desired state and resolv.conf. Writes are serialized by mu,
+// held across persist and apply.
+type Service struct {
+	cfg   Config
+	store Store
+	file  ResolvFile
+	now   func() time.Time
+	log   *slog.Logger
+
+	mu           sync.Mutex
+	state        State
+	observed     bool
+	ourHash      string
+	seenHash     string
+	seenServers  []netip.Addr
+	lastExternal time.Time
+	applyPending bool
+	applyErr     string
+	corrupted    bool
+}
+
+// New returns a Service starting from the loaded state.
+func New(cfg Config, state State, store Store, file ResolvFile, now func() time.Time, log *slog.Logger) *Service {
+	return &Service{cfg: cfg, state: state.Clone(), store: store, file: file, now: now, log: log}
+}
+
+// List reads resolv.conf without holding the write lock.
+func (s *Service) List(ctx context.Context) Observation {
+	s.mu.Lock()
+	state, pending, applyErr, last := s.state.Clone(), s.applyPending, s.applyErr, s.lastExternal
+	s.mu.Unlock()
+
+	snap, err := s.file.Read(ctx)
+	o := classify(state, snap, err, pending, applyErr)
+	o.LastExternalChangeAt, o.ObservedAt = last, s.now()
+
+	return o
+}
+
+// Observe reads the file and records an external change if its
+// fingerprint is new.
+func (s *Service) Observe(ctx context.Context) (Observation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	snap, err := s.file.Read(ctx)
+	if err != nil {
+		return s.result(snap, err), nil
+	}
+	external := s.record(snap)
+	o := s.result(snap, nil)
+	if s.applyPending && o.Status == StatusInSync {
+		s.applyPending, s.applyErr = false, ""
+		o.ApplyPending, o.Reason = false, ""
+	}
+	o.ExternalChange = external
+
+	return o, nil
+}
+
+// Reapply re-checks the file under the lock and writes desired only if it
+// still needs it.
+func (s *Service) Reapply(ctx context.Context) (Observation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	snap, err := s.file.Read(ctx)
+	if err != nil {
+		return s.result(snap, err), fmt.Errorf("reapply: %w", err)
+	}
+	s.record(snap)
+	o := s.result(snap, nil)
+	switch {
+	case s.state.Generation == 0, o.Status == StatusUnmanaged:
+		return o, nil
+	case o.Status == StatusInSync:
+		s.applyPending, s.applyErr = false, ""
+		o.ApplyPending, o.Reason = false, ""
+
+		return o, nil
+	}
+
+	if err := s.apply(ctx, snap); err != nil {
+		return s.observeLocked(ctx), err
+	}
+
+	return s.observeLocked(ctx), nil
+}
+
+// CheckWrites catches the backup up; nil means writes are accepted now.
+func (s *Service) CheckWrites(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.corrupted {
+		return ErrStateCorrupted
+	}
+	err := s.store.HealBackup(ctx, s.state)
+	switch {
+	case errors.Is(err, ErrStateCorrupted):
+		s.corrupted = true
+
+		return fmt.Errorf("check writes: %w", err)
+	case errors.Is(err, ErrBackupUnavailable) && !s.cfg.BackupRequired:
+		return nil
+	case err != nil:
+		return fmt.Errorf("check writes: %w", err)
+	}
+
+	return nil
+}
+
+// Add appends servers to desired, in request order.
+func (s *Service) Add(ctx context.Context, raw []string) (Observation, error) {
+	return s.write(ctx, raw, func(cur, req []netip.Addr) ([]netip.Addr, error) {
+		for i, a := range req {
+			if slices.Contains(cur, a) || slices.Contains(req[:i], a) {
+				return nil, fmt.Errorf("add %s: %w", a, ErrServerAlreadyExists)
+			}
+		}
+		next := append(slices.Clone(cur), req...)
+		if len(next) > s.cfg.MaxServers {
+			return nil, fmt.Errorf("%d servers, max %d: %w", len(next), s.cfg.MaxServers, ErrTooManyServers)
+		}
+
+		return next, nil
+	})
+}
+
+// Remove deletes servers from desired.
+func (s *Service) Remove(ctx context.Context, raw []string) (Observation, error) {
+	return s.write(ctx, raw, func(cur, req []netip.Addr) ([]netip.Addr, error) {
+		for i, a := range req {
+			if slices.Contains(req[:i], a) {
+				return nil, &InvalidServerError{Index: i, Value: a.String(), Reason: "repeated in the request"}
+			}
+			if !slices.Contains(cur, a) {
+				return nil, fmt.Errorf("remove %s: %w", a, ErrServerNotFound)
+			}
+		}
+
+		return slices.DeleteFunc(slices.Clone(cur), func(a netip.Addr) bool { return slices.Contains(req, a) }), nil
+	})
+}
+
+// Bootstrap imports the file's nameservers as generation 1 without writing
+// the file (REQ-11). It does nothing once desired is set.
+func (s *Service) Bootstrap(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.state.Generation > 0 {
+		return
+	}
+	snap, servers, ok := s.importable(ctx)
+	if !ok {
+		return
+	}
+
+	st, err := s.store.Save(context.WithoutCancel(ctx), s.state, servers)
+	if err != nil {
+		s.log.Warn("bootstrap import not saved, starting without desired", "err", err)
+		if errors.Is(err, ErrStateCorrupted) {
+			s.corrupted = true
+
+			return
+		}
+	}
+	s.state = st
+	if st.Generation == 0 {
+		return
+	}
+	s.log.Info("bootstrapped desired servers from resolv.conf", "servers", list(st.Servers), "generation", st.Generation)
+	s.record(snap)
+	if classify(s.state, snap, nil, false, "").Status == StatusInSync {
+		s.ourHash = snap.Fingerprint
+	}
+}
+
+func (s *Service) importable(ctx context.Context) (FileSnapshot, []netip.Addr, bool) {
+	snap, err := s.file.Read(ctx)
+	switch {
+	case err != nil:
+		s.log.Warn("bootstrap skipped: cannot read resolv.conf", "err", err)
+
+		return snap, nil, false
+	case snap.Symlink || !snap.Exists || len(snap.Nameservers) == 0:
+		s.log.Info("bootstrap skipped: no nameservers to import", "symlink", snap.Symlink, "exists", snap.Exists)
+
+		return snap, nil, false
+	}
+	servers := snap.Nameservers
+	if len(servers) > s.cfg.MaxServers {
+		s.log.Warn("bootstrap imports only the first servers", "max_servers", s.cfg.MaxServers, "found", list(servers))
+		servers = servers[:s.cfg.MaxServers]
+	}
+
+	return snap, servers, true
+}
+
+type mutation func(cur, req []netip.Addr) ([]netip.Addr, error)
+
+// write runs the spec's write flow under the lock.
+func (s *Service) write(ctx context.Context, raw []string, mutate mutation) (Observation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	next, err := s.prepare(raw, mutate)
+	if err != nil {
+		return Observation{}, err
+	}
+
+	snap, err := s.file.Read(ctx)
+	switch {
+	case err == nil && snap.Symlink:
+		return Observation{}, fmt.Errorf("%s: %w", snap.Target, ErrResolvConfUnmanaged)
+	case err == nil:
+		// An external change still in the debounce window is recorded
+		// before we overwrite it.
+		s.record(snap)
+	}
+
+	// From here on the protocol runs to the end even if the client leaves.
+	ctx = context.WithoutCancel(ctx)
+	st, err := s.store.Save(ctx, s.state, next)
+	if errors.Is(err, ErrStateCorrupted) {
+		s.corrupted = true
+
+		return Observation{}, fmt.Errorf("persist: %w", err)
+	}
+	s.state = st
+	if err != nil {
+		return s.observeLocked(ctx), fmt.Errorf("persist: %w", err)
+	}
+
+	snap, err = s.file.Read(ctx)
+	if err != nil {
+		// Never render over content we could not read.
+		s.applyPending, s.applyErr = true, err.Error()
+
+		return s.observeLocked(ctx), &ApplyError{Generation: s.state.Generation, Err: err}
+	}
+	s.record(snap)
+	if err := s.apply(ctx, snap); err != nil {
+		return s.observeLocked(ctx), err
+	}
+
+	return s.observeLocked(ctx), nil
+}
+
+// prepare runs the checks that need no I/O.
+func (s *Service) prepare(raw []string, mutate mutation) ([]netip.Addr, error) {
+	if s.corrupted {
+		return nil, ErrStateCorrupted
+	}
+	req, err := parseServers(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range req {
+		if a.Zone() != "" {
+			s.log.Warn("IPv6 zone in a nameserver: resolver support depends on the libc", "server", a)
+		}
+	}
+
+	return mutate(s.state.Servers, req)
+}
+
+// apply writes desired over snap; on success our write becomes the seen
+// content, so DHCP writing the same old content again is noticed.
+func (s *Service) apply(ctx context.Context, snap FileSnapshot) error {
+	fp, err := s.file.Apply(ctx, snap, s.state.Servers)
+	if err != nil {
+		s.applyPending, s.applyErr = true, err.Error()
+
+		return &ApplyError{Generation: s.state.Generation, Err: err}
+	}
+	s.ourHash, s.seenHash, s.seenServers = fp, fp, slices.Clone(s.state.Servers)
+	s.applyPending, s.applyErr = false, ""
+
+	return nil
+}
+
+// record handles fingerprints and returns whether snap is a new external
+// change. The first look only learns the current content (startup).
+func (s *Service) record(snap FileSnapshot) bool {
+	fp := snap.Fingerprint
+	if !s.observed {
+		s.observed = true
+		s.seenHash, s.seenServers = fp, snap.Nameservers
+		if classify(s.state, snap, nil, false, "").Status == StatusInSync {
+			s.ourHash = fp
+		}
+
+		return false
+	}
+	if fp == s.ourHash || fp == s.seenHash {
+		return false
+	}
+
+	s.lastExternal = s.now()
+	o := classify(s.state, snap, nil, false, "")
+	if fp == Absent {
+		s.log.Info("resolv.conf removed externally", "before", list(s.seenServers), "status", o.Status)
+	} else {
+		s.log.Info("resolv.conf changed externally",
+			"before", list(s.seenServers), "after", list(snap.Nameservers), "status", o.Status, "reason", o.Reason)
+	}
+	s.seenHash, s.seenServers = fp, snap.Nameservers
+
+	return true
+}
+
+func (s *Service) result(snap FileSnapshot, readErr error) Observation {
+	o := classify(s.state, snap, readErr, s.applyPending, s.applyErr)
+	o.LastExternalChangeAt, o.ObservedAt = s.lastExternal, s.now()
+
+	return o
+}
+
+// observeLocked reads the file again for the response, without recording.
+func (s *Service) observeLocked(ctx context.Context) Observation {
+	snap, err := s.file.Read(ctx)
+
+	return s.result(snap, err)
+}

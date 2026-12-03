@@ -19,6 +19,7 @@ When an external or vendored skill (for example `golang-grpc`) disagrees with th
 | resolv.conf parse/render (pure, no I/O) | `internal/resolvconf` | stdlib |
 | Atomic file writes | `internal/fsutil/atomicwrite` | stdlib |
 | resolv.conf I/O: `Lstat`, read, fingerprint, apply with `apply_mode` | `internal/resolvfile` | stdlib, `atomicwrite` |
+| Adapter of the file to the domain port `dns.ResolvFile` | `internal/dnsfile` | `internal/dns`, `resolvfile`, `resolvconf` |
 | State store: primary + backup, checksum, generation | `internal/storage` | `internal/dns`, `atomicwrite` |
 | Filesystem watch, debounce, rescan | `internal/watcher` | stdlib, `fsnotify` |
 | Drift detection and policy | `internal/reconciler` | `internal/dns`, `internal/resolvconf` |
