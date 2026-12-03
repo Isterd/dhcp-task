@@ -21,6 +21,7 @@ const (
 	OpStat       Op = "Stat"
 	OpMkdir      Op = "Mkdir"
 	OpMkdirAll   Op = "MkdirAll"
+	OpReadlink   Op = "Readlink"
 	OpRename     Op = "Rename"
 	OpRemove     Op = "Remove"
 	OpReadDir    Op = "ReadDir"
@@ -41,6 +42,7 @@ type Base interface {
 	Stat(name string) (fs.FileInfo, error)
 	Mkdir(name string, perm fs.FileMode) error
 	MkdirAll(name string, perm fs.FileMode) error
+	Readlink(name string) (string, error)
 }
 
 // Owner is the uid/gid passed to a Chown call.
@@ -194,6 +196,15 @@ func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	}
 
 	return f.base.MkdirAll(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
+}
+
+// Readlink implements Base.
+func (f *FaultFS) Readlink(name string) (string, error) {
+	if err := f.hit(OpReadlink, name); err != nil {
+		return "", err
+	}
+
+	return f.base.Readlink(name) //nolint:wrapcheck // test double passes errors through unchanged
 }
 
 // Rename implements atomicwrite.FS.

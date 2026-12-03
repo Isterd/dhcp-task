@@ -130,6 +130,14 @@ linters:
             - $gostd
             # atomicwritetest wraps the package's own FS for fault injection.
             - github.com/yadro/dnsmgr/internal/fsutil/atomicwrite
+        resolvfile:
+          list-mode: strict
+          files:
+            - "**/internal/resolvfile/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/yadro/dnsmgr/internal/fsutil/atomicwrite
 
   exclusions:
     generated: strict

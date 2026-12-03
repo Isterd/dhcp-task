@@ -33,6 +33,7 @@ gen/proto/              generated code — committed, never edited by hand
 internal/dns/           domain: Server, State, errors, Service (List/Add/Remove)
 internal/resolvconf/    pure lossless parser/renderer
 internal/fsutil/atomicwrite/  atomic replace + in-place fallback
+internal/resolvfile/    resolv.conf I/O: read, fingerprint, apply (apply_mode, symlink refusal)
 internal/storage/       state store: primary + backup, checksum, generation, recovery
 internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+ watchertest helper)
 internal/reconciler/    external-change detection, drift policy report|enforce, backoff

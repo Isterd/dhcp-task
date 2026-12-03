@@ -86,6 +86,7 @@ Required. Exactly one, from this list:
 | `storage` | `internal/storage` (state store, backup) |
 | `atomicwrite` | `internal/fsutil/atomicwrite` |
 | `resolvconf` | `internal/resolvconf` (parser/renderer) |
+| `resolvfile` | `internal/resolvfile` (read, fingerprint and apply of resolv.conf) |
 | `watcher` | `internal/watcher` |
 | `reconciler` | `internal/reconciler` (drift detection and policy) |
 | `service` | `internal/dns` (domain, use cases) |

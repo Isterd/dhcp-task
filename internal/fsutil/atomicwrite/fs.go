@@ -28,8 +28,8 @@ type FS interface {
 	SyncDir(dir string) error
 }
 
-// OS implements FS with the os package. It also has Open, Stat, Mkdir and
-// MkdirAll, so consumers that need more than the writer does (the state
+// OS implements FS with the os package. It also has Open, Stat, Mkdir,
+// MkdirAll and Readlink, so consumers that need more than the writer does (the state
 // store) can declare a wider interface and still use OS and the
 // atomicwritetest double.
 type OS struct{}
@@ -64,6 +64,11 @@ func (OS) Mkdir(name string, perm fs.FileMode) error {
 // MkdirAll creates a directory and its parents, see os.MkdirAll.
 func (OS) MkdirAll(name string, perm fs.FileMode) error {
 	return os.MkdirAll(name, perm) //nolint:wrapcheck // thin adapter; callers wrap with context
+}
+
+// Readlink returns the target of a symlink, see os.Readlink.
+func (OS) Readlink(name string) (string, error) {
+	return os.Readlink(name) //nolint:wrapcheck // thin adapter; callers wrap with context
 }
 
 // Lstat describes a file without following a final symlink.
