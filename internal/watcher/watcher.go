@@ -137,18 +137,24 @@ func (l *loop) handle(ev fsnotify.Event) bool {
 	return name == l.w.cfg.Path
 }
 
-// install adds the directory watch if it is not in place.
+// install (re)adds the directory watch. It runs on every rescan, not only
+// after a known loss: fsnotify drops a watch silently on IN_IGNORED or
+// IN_UNMOUNT, and Add on a watched path is harmless.
 func (l *loop) install() {
-	if l.watching {
-		return
-	}
 	if err := l.src.Add(l.w.dir); err != nil {
-		l.w.log.Warn("cannot watch directory, will retry on rescan", "dir", l.w.dir, "err", err)
+		if l.watching {
+			l.w.log.Warn("lost the directory watch, will retry on rescan", "dir", l.w.dir, "err", err)
+		} else {
+			l.w.log.Warn("cannot watch directory, will retry on rescan", "dir", l.w.dir, "err", err)
+		}
+		l.watching = false
 
 		return
 	}
+	if !l.watching {
+		l.w.log.Debug("watching directory", "dir", l.w.dir)
+	}
 	l.watching = true
-	l.w.log.Debug("watching directory", "dir", l.w.dir)
 }
 
 // signal sends without blocking; a pending signal already covers this one.

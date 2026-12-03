@@ -58,7 +58,9 @@ func TestWatcher_modes(t *testing.T) {
 			t.Helper()
 			watchertest.InPlace(t, path, watchertest.Content(t, "10.0.0.2"))
 		}},
-		{name: "inplace_partial", write: func(t *testing.T, path string, _ []byte) {
+		// The pause itself is proven with a fake clock in TestWatcher_partialWrite;
+		// here the two writes come back to back.
+		{name: "inplace_two_writes", write: func(t *testing.T, path string, _ []byte) {
 			t.Helper()
 			pause := make(chan struct{})
 			close(pause)

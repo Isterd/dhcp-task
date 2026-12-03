@@ -225,8 +225,12 @@ func TestWatcher_dirRemoved(t *testing.T) {
 		h.event(dir, fsnotify.Remove)
 		time.Sleep(debounce)
 		assert.Equal(t, 1, h.signals(), "losing the directory is signalled")
-		time.Sleep(rescan)
+		time.Sleep(rescan - debounce)
+		synctest.Wait()
 		assert.Equal(t, 4, src.addCalls(), "re-installed on the next rescan")
+		time.Sleep(rescan)
+		synctest.Wait()
+		assert.Equal(t, 5, src.addCalls(), "re-added on every rescan: fsnotify may drop it silently")
 	})
 }
 
