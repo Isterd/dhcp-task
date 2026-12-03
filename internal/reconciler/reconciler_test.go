@@ -493,6 +493,12 @@ func TestReconciler_startWithDrift(t *testing.T) {
 		{name: "missing_file", obs: dns.Observation{Status: dns.StatusUnknown, Desired: dns.State{Generation: 3}}, want: 1},
 		{name: "generation_zero_missing", obs: dns.Observation{Status: dns.StatusUnknown}, want: 0},
 		{name: "unmanaged_enforce", obs: obs(dns.StatusUnmanaged, 3), want: 0},
+		{name: "own_content", obs: func() dns.Observation {
+			o := obs(dns.StatusDrifted, 1)
+			o.OwnContent = true
+
+			return o
+		}(), want: 0},
 		{
 			name: "unreadable_file",
 			obs:  dns.Observation{Status: dns.StatusUnknown, Desired: dns.State{Generation: 3}, FileExists: true},
