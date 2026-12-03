@@ -89,9 +89,7 @@ func newApp(ctx context.Context, cfg *configv1.Config, log *slog.Logger) (_ *app
 	}
 	// Learn the current file before any request: otherwise the first write
 	// would take a pending external change for the starting point.
-	if _, err := a.svc.Observe(ctx); err != nil {
-		log.Warn("cannot read resolv.conf at startup", "err", err)
-	}
+	_, _ = a.svc.Observe(ctx)
 
 	a.srv, a.health, err = grpchandler.NewServer(a.svc, grpchandler.Options{Reflection: cfg.GetListen().GetReflection()},
 		time.Now, log)

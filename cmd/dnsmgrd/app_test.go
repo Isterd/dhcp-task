@@ -284,3 +284,20 @@ func TestRun_exitCodes(t *testing.T) {
 	assert.Contains(t, out.String(), "read config")
 	assert.Equal(t, 2, run([]string{"--nope"}, &out))
 }
+
+// REQ-3: dnsmgrd learns the file before serving, so a change made between
+// start and the first write is recorded, not taken for the starting point.
+func TestApp_observesBeforeServing(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t, t.TempDir())
+	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 10.0.0.1\n"), 0o600))
+	a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(a.close)
+
+	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600))
+	_, err = a.svc.Add(t.Context(), []string{"10.0.0.2"})
+
+	require.NoError(t, err)
+	assert.False(t, a.svc.List(t.Context()).LastExternalChangeAt.IsZero())
+}
