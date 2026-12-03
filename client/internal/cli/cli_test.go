@@ -162,7 +162,8 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
-// REQ-13: errors read as sentences chosen by ErrorReason.
+// REQ-13: errors read as one sentence chosen by ErrorReason, with the
+// messages the real server sends.
 func TestErrors_byReason(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -170,34 +171,63 @@ func TestErrors_byReason(t *testing.T) {
 		want    string
 	}{
 		"exists": {
-			failure: dnsclienttest.Failure{Code: codes.AlreadyExists, Reason: "SERVER_ALREADY_EXISTS", Message: "add 10.0.0.1"},
-			want:    "already in the list",
+			failure: dnsclienttest.Failure{
+				Code: codes.AlreadyExists, Reason: "SERVER_ALREADY_EXISTS", Message: "add 10.0.0.1: server already exists",
+			},
+			want: "dnsctl: already in the list: add 10.0.0.1: server already exists\n",
 		},
 		"not_found": {
-			failure: dnsclienttest.Failure{Code: codes.NotFound, Reason: "SERVER_NOT_FOUND", Message: "remove 10.0.0.9"},
-			want:    "not in the list",
+			failure: dnsclienttest.Failure{
+				Code: codes.NotFound, Reason: "SERVER_NOT_FOUND", Message: "remove 10.0.0.9: server not found",
+			},
+			want: "dnsctl: not in the list: remove 10.0.0.9: server not found\n",
+		},
+		"too_many": {
+			failure: dnsclienttest.Failure{
+				Code: codes.FailedPrecondition, Reason: "TOO_MANY_SERVERS", Message: "4 servers, max 3: too many servers",
+			},
+			want: "dnsctl: 4 servers, max 3: too many servers\n",
 		},
 		"backup": {
-			failure: dnsclienttest.Failure{Code: codes.FailedPrecondition, Reason: "BACKUP_UNAVAILABLE", Message: "x"},
-			want:    "backup disk unavailable, nothing changed",
+			failure: dnsclienttest.Failure{
+				Code: codes.FailedPrecondition, Reason: "BACKUP_UNAVAILABLE", Message: "backup copy unavailable",
+			},
+			want: "dnsctl: backup disk unavailable, nothing changed\n",
 		},
 		"unmanaged": {
-			failure: dnsclienttest.Failure{Code: codes.FailedPrecondition, Reason: "RESOLV_CONF_UNMANAGED", Message: "x"},
-			want:    "managed by another subsystem",
+			failure: dnsclienttest.Failure{
+				Code: codes.FailedPrecondition, Reason: "RESOLV_CONF_UNMANAGED",
+				Message: "resolv.conf is a symlink managed by another subsystem",
+			},
+			want: "dnsctl: resolv.conf is managed by another subsystem (symlink), dnsmgr does not write it\n",
 		},
 		"apply_failed": {
-			failure: dnsclienttest.Failure{Code: codes.Internal, Reason: "APPLY_FAILED", Message: "x", Generation: 7},
-			want:    "saved (generation 7), but not applied",
+			failure: dnsclienttest.Failure{
+				Code: codes.Internal, Reason: "APPLY_FAILED", Message: "change saved, applying it to resolv.conf failed",
+				Generation: 7,
+			},
+			want: "dnsctl: saved (generation 7), but not applied to resolv.conf; dnsmgrd will retry\n",
 		},
 		"corrupted": {
-			failure: dnsclienttest.Failure{Code: codes.Internal, Reason: "STATE_CORRUPTED", Message: "x"},
-			want:    "writes are blocked until dnsmgrd restarts",
+			failure: dnsclienttest.Failure{
+				Code: codes.Internal, Reason: "STATE_CORRUPTED",
+				Message: "state copies diverged; writes are blocked until restart",
+			},
+			want: "dnsctl: state copies diverged, writes are blocked until dnsmgrd restarts\n",
 		},
 		"invalid": {
 			failure: dnsclienttest.Failure{
 				Code: codes.InvalidArgument, Field: "servers[0].address", Message: "multicast address",
 			},
-			want: "invalid servers[0].address: multicast address",
+			want: "dnsctl: invalid servers[0].address: multicast address\n",
+		},
+		"unavailable": {
+			failure: dnsclienttest.Failure{Code: codes.Unavailable, Message: "connection refused"},
+			want:    "dnsctl: dnsmgrd is not reachable: connection refused\n",
+		},
+		"deadline": {
+			failure: dnsclienttest.Failure{Code: codes.DeadlineExceeded, Message: "context deadline exceeded"},
+			want:    "dnsctl: no answer in time; a write may still have been applied, check with dnsctl list\n",
 		},
 	}
 	for name, tt := range tests {
@@ -209,7 +239,20 @@ func TestErrors_byReason(t *testing.T) {
 			code, _, errOut := run(t, s, cAdd, srv1)
 
 			assert.Equal(t, cli.ExitError, code)
-			assert.Contains(t, errOut, tt.want)
+			assert.Equal(t, tt.want, errOut)
 		})
 	}
+}
+
+// REQ-13: through the real dialer, a missing socket is an operation
+// error (exit 1) that says the daemon is not reachable.
+func TestRun_noDaemon(t *testing.T) {
+	t.Parallel()
+	var out, errOut strings.Builder
+	socket := filepath.Join(t.TempDir(), "none.sock")
+
+	code := cli.Run([]string{"list", "--socket", socket, "--timeout", "2s"}, &out, &errOut, cli.GRPCDial)
+
+	assert.Equal(t, cli.ExitError, code)
+	assert.Contains(t, errOut.String(), "dnsmgrd is not reachable")
 }

@@ -39,15 +39,7 @@ var (
 	errOutput    = errors.New("unknown output format, use table or json")
 )
 
-// reasons maps an ErrorReason to the start of the message.
-var reasons = map[string]string{ //nolint:gochecknoglobals // read-only lookup table
-	"SERVER_ALREADY_EXISTS": "already in the list",
-	"SERVER_NOT_FOUND":      "not in the list",
-	"TOO_MANY_SERVERS":      "too many servers",
-	"BACKUP_UNAVAILABLE":    "backup disk unavailable, nothing changed",
-	"RESOLV_CONF_UNMANAGED": "resolv.conf is managed by another subsystem (symlink), dnsmgr does not write it",
-	"STATE_CORRUPTED":       "state copies diverged, writes are blocked until dnsmgrd restarts",
-}
+var errTimeout = errors.New("--timeout must be positive")
 
 // Dial connects to target ("unix:///path" or "host:port").
 type Dial func(target string) (*grpc.ClientConn, error)
@@ -158,6 +150,9 @@ func (o *options) call(ctx context.Context, do operation) error {
 	if o.output != "table" && o.output != "json" {
 		return fmt.Errorf("%q: %w", o.output, errOutput)
 	}
+	if o.timeout <= 0 {
+		return errTimeout
+	}
 	target := Target(o.socket, o.addr)
 	conn, err := o.dial(target)
 	if err != nil {
@@ -209,6 +204,9 @@ func printTable(w io.Writer, st dnsclient.State) error {
 	switch st.Status {
 	case dnsclient.StatusDrifted:
 		_, _ = fmt.Fprintf(w, "\nWARNING: resolv.conf differs from desired: %s\n", st.StatusReason)
+		if !st.LastExternalChangeAt.IsZero() {
+			_, _ = fmt.Fprintf(w, "         changed externally at %s\n", st.LastExternalChangeAt.UTC().Format(time.RFC3339))
+		}
 	case dnsclient.StatusUnmanaged:
 		_, _ = fmt.Fprintf(w, "\nNOTE: %s; dnsmgr does not write it.\n", st.StatusReason)
 	case dnsclient.StatusUnknown:
@@ -226,17 +224,36 @@ func servers(s []string) string {
 	return strings.Join(s, ", ")
 }
 
-// message turns a call error into a sentence by its ErrorReason.
+// message turns a call error into a sentence by its ErrorReason. Request
+// errors keep the server's text (it names the address); server-side ones
+// carry a constant server text the sentence already says.
 func message(err error) string {
 	e, ok := dnsclient.AsError(err)
-	switch {
-	case !ok:
+	if !ok {
 		return err.Error()
-	case e.Reason == "APPLY_FAILED":
-		return fmt.Sprintf("saved (generation %d), but not applied to resolv.conf; dnsmgrd will retry: %s",
-			e.Generation, e.Message)
-	case reasons[e.Reason] != "":
-		return reasons[e.Reason] + ": " + e.Message
+	}
+	switch e.Reason {
+	case "SERVER_ALREADY_EXISTS":
+		return "already in the list: " + e.Message
+	case "SERVER_NOT_FOUND":
+		return "not in the list: " + e.Message
+	case "TOO_MANY_SERVERS":
+		return e.Message
+	case "BACKUP_UNAVAILABLE":
+		return "backup disk unavailable, nothing changed"
+	case "RESOLV_CONF_UNMANAGED":
+		return "resolv.conf is managed by another subsystem (symlink), dnsmgr does not write it"
+	case "STATE_CORRUPTED":
+		return "state copies diverged, writes are blocked until dnsmgrd restarts"
+	case "APPLY_FAILED":
+		return fmt.Sprintf("saved (generation %d), but not applied to resolv.conf; dnsmgrd will retry", e.Generation)
+	}
+
+	return byCode(e)
+}
+
+func byCode(e *dnsclient.Error) string {
+	switch {
 	case e.Code == codes.InvalidArgument && e.Field != "":
 		return fmt.Sprintf("invalid %s: %s", e.Field, e.Message)
 	case e.Code == codes.Unavailable:
