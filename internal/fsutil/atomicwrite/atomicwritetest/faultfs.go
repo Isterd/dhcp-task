@@ -43,6 +43,7 @@ type Base interface {
 	Mkdir(name string, perm fs.FileMode) error
 	MkdirAll(name string, perm fs.FileMode) error
 	Readlink(name string) (string, error)
+	OpenRead(name string, flag int) (fs.File, error)
 }
 
 // Owner is the uid/gid passed to a Chown call.
@@ -196,6 +197,19 @@ func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	}
 
 	return f.base.MkdirAll(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
+}
+
+// OpenRead implements Base; it counts as OpOpen, and reads as OpRead.
+func (f *FaultFS) OpenRead(name string, flag int) (fs.File, error) {
+	if err := f.hit(OpOpen, name); err != nil {
+		return nil, err
+	}
+	file, err := f.base.OpenRead(name, flag)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // test double passes errors through unchanged
+	}
+
+	return &faultReader{File: file, fs: f, name: name}, nil
 }
 
 // Readlink implements Base.

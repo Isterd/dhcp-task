@@ -30,7 +30,7 @@ Never do these to our own state files:
 
 ## 2. In-place fallback (resolv.conf only)
 
-When rename onto the target fails with `EBUSY` or `EXDEV` (typical for a bind-mounted `/etc/resolv.conf` in containers), and the config says `apply_mode: auto|inplace`:
+When rename onto the target fails with `EBUSY` or `EXDEV` (typical for a bind-mounted `/etc/resolv.conf` in containers), or the temp file cannot be created because the directory is read-only (`EROFS`, e.g. `docker --read-only` with a writable bind-mounted file), and the config says `apply_mode: auto|inplace`:
 - Open the target `O_WRONLY|O_TRUNC`, write the whole content with **one** `Write` call, `Sync()`, `Close()`.
 - Accept and document the cost: readers can observe an empty or partial file for a moment. This is the same trade-off Debian's dhclient-script makes.
 - Log once at `Warn` that the fallback is active, with the errno.
@@ -111,7 +111,7 @@ A crash between any two steps is resolved by §4 on restart: the highest valid g
 ## Checklist
 
 - [ ] Temp file in the same dir; `Sync` before `Close`; `Close` checked; dir fsync after rename; temp removed on error.
-- [ ] In-place write only for resolv.conf, only on `EBUSY`/`EXDEV`, only if the config allows it, logged.
+- [ ] In-place write only for resolv.conf, only on `EBUSY`/`EXDEV`/`EROFS`, only if the config allows it, logged.
 - [ ] Checksum over the canonical form; generation strictly increasing, including compensating writes.
 - [ ] Backup precheck before writing; `backup_dir` itself never created.
 - [ ] Load picks the highest valid generation, heals the other copy, keeps corrupt files aside.

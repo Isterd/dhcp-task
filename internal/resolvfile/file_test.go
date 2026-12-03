@@ -191,6 +191,14 @@ func TestRead_errors(t *testing.T) {
 			want: resolvfile.ErrNotRegular,
 		},
 		{
+			name: "fifo",
+			setup: func(t *testing.T, e *env) {
+				t.Helper()
+				require.NoError(t, syscall.Mkfifo(e.path, 0o644))
+			},
+			want: resolvfile.ErrNotRegular,
+		},
+		{
 			name: "fifo_behind_symlink",
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
@@ -285,17 +293,34 @@ func TestApply_modes(t *testing.T) {
 	})
 }
 
-// REQ-10: in auto mode EBUSY and EXDEV fall back to an in-place write, with
-// one Warn for the whole process lifetime.
+// REQ-10: in auto mode a bind-mounted file falls back to an in-place
+// write: rename fails with EBUSY or EXDEV, or under docker --read-only the
+// temp file cannot be created (EROFS). One Warn for the process lifetime.
 func TestApply_renameFallback(t *testing.T) {
 	t.Parallel()
-	for _, errno := range []syscall.Errno{syscall.EBUSY, syscall.EXDEV} {
-		t.Run(errno.Error(), func(t *testing.T) {
+	tests := []struct {
+		name string
+		op   atomicwritetest.Op
+		err  func(e *env) (string, error)
+	}{
+		{name: "ebusy", op: atomicwritetest.OpRename, err: func(e *env) (string, error) {
+			return e.path, renameErr(syscall.EBUSY)
+		}},
+		{name: "exdev", op: atomicwritetest.OpRename, err: func(e *env) (string, error) {
+			return e.path, renameErr(syscall.EXDEV)
+		}},
+		{name: "erofs", op: atomicwritetest.OpCreateTemp, err: func(e *env) (string, error) {
+			return e.dir, &os.PathError{Op: "open", Path: e.dir, Err: syscall.EROFS}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.write(t, "nameserver 10.0.0.1\n", 0o640)
+			at, injected := tt.err(e)
 			for n := 1; n <= 3; n++ {
-				e.fsys.FailPath(atomicwritetest.OpRename, e.path, n, renameErr(errno))
+				e.fsys.FailPath(tt.op, at, n, injected)
 			}
 			f := e.file(t, resolvfile.ModeAuto)
 			before, err := os.Stat(e.path)
@@ -313,6 +338,49 @@ func TestApply_renameFallback(t *testing.T) {
 			assert.True(t, os.SameFile(before, after), "fallback writes the bind-mounted inode itself")
 			assert.Equal(t, fs.FileMode(0o640), after.Mode().Perm())
 			assert.Equal(t, 1, e.log.count(slog.LevelWarn))
+			e.assertNoTemp(t)
+		})
+	}
+}
+
+// REQ-10: other rename errors are not a bind mount: no fallback, no Warn.
+func TestApply_noFallback(t *testing.T) {
+	t.Parallel()
+	for _, errno := range []syscall.Errno{syscall.EACCES, syscall.EPERM, syscall.ENOSPC} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.write(t, "nameserver 10.0.0.1\n", 0o644)
+			e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(errno))
+
+			_, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+
+			require.ErrorIs(t, err, errno)
+			assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
+			assert.Equal(t, 0, e.fsys.Calls(atomicwritetest.OpOpenFile))
+			assert.Equal(t, 0, e.log.count(slog.LevelWarn))
+			e.assertNoTemp(t)
+		})
+	}
+}
+
+// REQ-10: an in-place fallback that fails after the truncate is reported
+// as a failed apply (the caller retries); see the spec's limitations for
+// the truncated file it can leave.
+func TestApply_fallbackFails(t *testing.T) {
+	t.Parallel()
+	for _, op := range []atomicwritetest.Op{atomicwritetest.OpOpenFile, atomicwritetest.OpWrite, atomicwritetest.OpSync} {
+		t.Run(string(op), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.write(t, "nameserver 10.0.0.1\n", 0o644)
+			e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(syscall.EBUSY)).
+				FailPath(op, e.path, 1, syscall.EIO)
+
+			fp, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+
+			require.ErrorIs(t, err, syscall.EIO)
+			assert.Empty(t, fp)
 			e.assertNoTemp(t)
 		})
 	}
@@ -341,6 +409,12 @@ func TestApply_preservesMode(t *testing.T) {
 			ast, ok := after.Sys().(*syscall.Stat_t)
 			require.True(t, ok)
 			assert.Equal(t, [2]uint32{st.Uid, st.Gid}, [2]uint32{ast.Uid, ast.Gid})
+			if mode == resolvfile.ModeRename {
+				// As a non-root user the owner matches anyway; the recorded
+				// chown proves the new inode is given the old owner.
+				want := atomicwritetest.Owner{UID: int(st.Uid), GID: int(st.Gid)}
+				assert.Equal(t, []atomicwritetest.Owner{want}, e.fsys.Chowns())
+			}
 		})
 		t.Run(string(mode)+"_new_file", func(t *testing.T) {
 			t.Parallel()

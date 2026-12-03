@@ -65,8 +65,7 @@ func Of(content []byte) Fingerprint {
 // tests use atomicwritetest.FaultFS.
 type FS interface {
 	atomicwrite.FS
-	Open(name string) (fs.File, error)
-	Stat(name string) (fs.FileInfo, error)
+	OpenRead(name string, flag int) (fs.File, error)
 	Readlink(name string) (string, error)
 }
 
@@ -109,6 +108,11 @@ func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 func (f *File) Path() string { return f.path }
 
 // Read returns what is at the path now.
+//
+// The file is opened with O_NONBLOCK, and with O_NOFOLLOW unless Lstat saw
+// a symlink, and its type is checked on the open descriptor: a FIFO or a
+// symlink swapped in after Lstat can neither block the read (which runs
+// under the service's write lock) nor be read as if it were our file.
 func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, fmt.Errorf("read %s: %w", f.path, err)
@@ -123,27 +127,30 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	}
 
 	var snap Snapshot
+	flags := syscall.O_NONBLOCK | syscall.O_NOFOLLOW
 	if info.Mode().Type() == fs.ModeSymlink {
 		snap.Symlink = true
 		if snap.Target, err = f.fsys.Readlink(f.path); err != nil {
 			return Snapshot{}, fmt.Errorf("read link %s: %w", f.path, err)
 		}
-		// Check what the link points to before opening: a FIFO would block.
-		info, err = f.fsys.Stat(f.path)
-		if errors.Is(err, fs.ErrNotExist) {
-			snap.Fingerprint = Absent
-
-			return snap, nil
-		}
-		if err != nil {
-			return Snapshot{}, fmt.Errorf("stat target of %s: %w", f.path, err)
-		}
-	}
-	if !info.Mode().IsRegular() {
-		return Snapshot{}, fmt.Errorf("%s (%s): %w", f.path, info.Mode().Type(), ErrNotRegular)
+		flags = syscall.O_NONBLOCK // applied is read through the link (REQ-9)
 	}
 
-	content, err := f.readAll()
+	r, err := f.fsys.OpenRead(f.path, flags)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// A dangling link, or the file was removed after Lstat.
+		snap.Fingerprint = Absent
+
+		return snap, nil
+	case err != nil:
+		// ELOOP here: the path became a symlink after Lstat; the next
+		// observation sees it as such.
+		return Snapshot{}, fmt.Errorf("open %s: %w", f.path, err)
+	}
+	defer func() { _ = r.Close() }()
+
+	content, err := readRegular(r, f.path)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -153,8 +160,12 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 }
 
 // Apply writes content to the file according to the mode and returns its
-// fingerprint. It refuses a symlink (ErrSymlink) or any other non-regular
-// file. A write whose directory fsync failed has still replaced the content
+// fingerprint. It refuses a symlink seen by its own check (ErrSymlink); a
+// symlink or other non-regular file that appears after that check is
+// refused by the writer (atomicwrite.ErrNotRegular, or ELOOP from
+// O_NOFOLLOW). Callers map ErrSymlink to "unmanaged" and the late cases to
+// an ordinary apply failure, as the spec's race row says. A write whose
+// directory fsync failed has still replaced the content
 // and counts as done.
 func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
 	if err := ctx.Err(); err != nil {
@@ -192,19 +203,22 @@ func (f *File) RemoveStale() ([]string, error) {
 	return removed, nil
 }
 
-func (f *File) readAll() ([]byte, error) {
-	r, err := f.fsys.Open(f.path)
+// readRegular reads an opened file after checking that it is a regular one.
+func readRegular(r fs.File, path string) ([]byte, error) {
+	info, err := r.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", f.path, err)
+		return nil, fmt.Errorf("stat %s: %w", path, err)
 	}
-	defer func() { _ = r.Close() }()
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s (%s): %w", path, info.Mode().Type(), ErrNotRegular)
+	}
 
 	content, err := io.ReadAll(io.LimitReader(r, MaxSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", f.path, err)
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	if len(content) > MaxSize {
-		return nil, fmt.Errorf("%s: %w", f.path, ErrTooLarge)
+		return nil, fmt.Errorf("%s: %w", path, ErrTooLarge)
 	}
 
 	return content, nil
@@ -216,14 +230,21 @@ func (f *File) write(content []byte) error {
 	}
 
 	err := f.w.Replace(f.path, content, newFilePerm)
-	if f.mode == ModeRename || (!errors.Is(err, syscall.EBUSY) && !errors.Is(err, syscall.EXDEV)) {
+	if f.mode == ModeRename || !bindMounted(err) {
 		return err //nolint:wrapcheck // wrapped by Apply
 	}
 
 	f.warnOnce.Do(func() {
-		f.log.Warn("cannot rename over resolv.conf (bind mount?), writing it in place from now on",
+		f.log.Warn("cannot replace resolv.conf (bind mount?), writing it in place from now on",
 			"path", f.path, "err", err)
 	})
 
 	return f.w.WriteInPlace(f.path, content, newFilePerm) //nolint:wrapcheck // wrapped by Apply
+}
+
+// bindMounted reports a Replace failure that a bind-mounted file explains:
+// rename onto it fails with EBUSY or EXDEV, and with a read-only directory
+// (docker --read-only) the temp file cannot even be created (EROFS).
+func bindMounted(err error) bool {
+	return errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.EROFS)
 }
