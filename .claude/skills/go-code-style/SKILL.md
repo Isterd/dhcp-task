@@ -57,7 +57,8 @@ Rules:
   | `ErrResolvConfUnmanaged` | `FailedPrecondition` | `RESOLV_CONF_UNMANAGED` |
   | `ErrApply` (wrapped) | `Internal` | `APPLY_FAILED` |
   | `ErrStateCorrupted` | `Internal` | `STATE_CORRUPTED` |
-  | validation (protovalidate / `netip`) | `InvalidArgument` | — (field violations in details) |
+  | `*InvalidServerError{Index}` (`errors.As`) | `InvalidArgument` | — (`BadRequest.FieldViolation` on `servers[Index].address`) |
+  | validation (protovalidate) | `InvalidArgument` | — (field violations in details) |
 
   Keep this table in sync with the code.
 - **Log where you handle, return where you don't.** Lower layers wrap and return. Never log an error and then return the same error.
