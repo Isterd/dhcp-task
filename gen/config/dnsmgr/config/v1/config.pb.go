@@ -415,8 +415,8 @@ const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"reflection\"g\n" +
 	"\x03Log\x125\n" +
 	"\x05level\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1aR\x05debugR\x04infoR\x04warnR\x05errorR\x05level\x12)\n" +
-	"\x06format\x18\x02 \x01(\tB\x11\xbaH\x0er\fR\x04textR\x04jsonR\x06formatB\xc2\x01\n" +
-	"\x14com.dnsmgr.config.v1B\vConfigProtoP\x01Z;github.com/yadro/dnsmgr/gen/proto/dnsmgr/config/v1;configv1\xa2\x02\x03DCX\xaa\x02\x10Dnsmgr.Config.V1\xca\x02\x10Dnsmgr\\Config\\V1\xe2\x02\x1cDnsmgr\\Config\\V1\\GPBMetadata\xea\x02\x12Dnsmgr::Config::V1b\x06proto3"
+	"\x06format\x18\x02 \x01(\tB\x11\xbaH\x0er\fR\x04textR\x04jsonR\x06formatB\xc3\x01\n" +
+	"\x14com.dnsmgr.config.v1B\vConfigProtoP\x01Z<github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1;configv1\xa2\x02\x03DCX\xaa\x02\x10Dnsmgr.Config.V1\xca\x02\x10Dnsmgr\\Config\\V1\xe2\x02\x1cDnsmgr\\Config\\V1\\GPBMetadata\xea\x02\x12Dnsmgr::Config::V1b\x06proto3"
 
 var (
 	file_dnsmgr_config_v1_config_proto_rawDescOnce sync.Once

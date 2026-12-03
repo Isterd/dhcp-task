@@ -28,8 +28,9 @@ The original task and the stage prompts are in `docs/prompts/`.
 ```
 cmd/dnsmgrd/            server: main, wiring (app.go — the only place deps are assembled), config
 client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclient (typed gRPC client)
-api/proto/              buf v2 module: dnsmgr/v1/*.proto, config proto; go:generate in generate.go
-gen/proto/              generated code — committed, never edited by hand
+api/proto/              buf v2 module: dnsmgr/v1/dns.proto (API); go:generate in generate.go
+config/proto/           buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config
+gen/                    generated code (gen/proto, gen/config) — committed, never edited by hand
 internal/dns/           domain: Server, State, errors, Service (List/Add/Remove)
 internal/resolvconf/    pure lossless parser/renderer
 internal/fsutil/atomicwrite/  atomic replace + in-place fallback

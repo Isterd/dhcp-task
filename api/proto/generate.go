@@ -1,5 +1,4 @@
-// Package proto holds the buf module with the dnsmgr API and config protos.
-// Generated Go code goes to gen/proto and is committed.
+// Package proto generates Go code for the dnsmgr API.
 package proto
 
 //go:generate buf format -w
