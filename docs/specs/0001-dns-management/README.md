@@ -74,7 +74,7 @@
   - внешнее изменение, случившееся до нашей записи и ещё не обработанное (окно debounce), фиксируется до того, как мы перезапишем файл;
   - пропущенное событие FS ловится периодическим rescan (`rescan_interval`, по умолчанию 30 с), переполнение/ошибка fsnotify вызывает немедленный rescan;
   - повторный rescan того же внешнего содержимого не фиксирует изменение повторно.
-- Проверка: `internal/watcher` `TestWatcher_modes` (реальная FS, `Eventually`), `TestWatcher_partialWrite`, `TestWatcher_rescan`, `TestWatcher_overflow`; `internal/reconciler` `TestReconciler_ownWrite`, `TestReconciler_noDNS`, `TestReconciler_listDuringPartialWrite` (synctest); `internal/dns` `TestService_Add_externalChangeBeforeWrite`; ручные рецепты `docs/failure-scenarios.md`.
+- Проверка: `internal/watcher` `TestWatcher_modes` (реальная FS, `Eventually`), `TestWatcher_partialWrite`, `TestWatcher_rescan`, `TestWatcher_overflow`; `internal/dns` `TestService_Observe/*` (own_write, no_dns, external_after_own, identical_content_after_reapply, deleted), `TestService_listDuringPartialWrite`; `internal/dns` `TestService_Add_externalChangeBeforeWrite`; ручные рецепты `docs/failure-scenarios.md`.
 
 ### REQ-4. Политика дрейфа
 `drift_policy: report` (по умолчанию) — дрейф только показывается и логируется. `drift_policy: enforce` — после debounce сервис возвращает в файл desired; если файл перетирается снова и снова, задержка перед повторным применением растёт экспоненциально (1 с → ×2 → максимум 5 мин) и сбрасывается после 5 мин без внешних изменений. Если файл стал симлинком — не применяем (REQ-9).
@@ -360,17 +360,17 @@ log:
 | DHCP: `rename` | одно внешнее изменение; `DRIFTED`, если серверы другие; `enforce` возвращает | 3, 4 | `TestWatcher_modes/rename`, `TestReconciler_enforce/rename` |
 | DHCP: `inplace` | то же; нет ложного «пустого» состояния | 3, 4 | `TestWatcher_modes/inplace`, `TestReconciler_enforce/inplace` |
 | DHCP: `inplace` partial | ровно одно изменение после settle | 3 | `TestWatcher_partialWrite` |
-| `ListServers` во время partial | статус честный, лишнего изменения нет | 2, 3 | `TestReconciler_listDuringPartialWrite` |
+| `ListServers` во время partial | статус честный, лишнего изменения нет | 2, 3 | `TestService_listDuringPartialWrite` |
 | DHCP: `delete-create` | пока файла нет — `UNKNOWN`, GET не падает, удаление зафиксировано; после — как `rename`; `enforce` пересоздаёт | 2, 3, 4 | `TestWatcher_modes/delete_create`, `TestReconciler_enforce/delete_create` |
-| DHCP: `no-dns` | изменение зафиксировано, статус `IN_SYNC` | 3 | `TestReconciler_noDNS` |
+| DHCP: `no-dns` | изменение зафиксировано, статус `IN_SYNC` | 3 | `TestService_Observe/no_dns` |
 | DHCP: `wipe-dns` | `DRIFTED`, applied пуст; `enforce` возвращает | 2, 3, 4 | `TestWatcher_modes/wipe_dns`, `TestReconciler_enforce/wipe_dns` |
 | DHCP: `symlink` | `UNMANAGED`, запись отклоняется, `enforce` не трогает | 9 | `TestReconciler_symlink`, `TestService_unmanaged` |
 | симлинк появился во время ожидания backoff | reapply не пишет | 4, 9 | `TestReconciler_symlinkDuringBackoff` |
 | DHCP: `flap` + `enforce` | backoff растёт, `Warn` со счётчиком | 4 | `TestReconciler_enforceBackoff` |
 | `flap` одинаковым содержимым | каждое повторение фиксируется, backoff растёт | 3, 4 | `TestReconciler_enforceBackoff/identical_content` |
-| внешняя запись сразу после нашей (окно debounce) | фиксируется как внешняя | 3 | `TestReconciler_externalAfterOwn` |
+| внешняя запись сразу после нашей (окно debounce) | фиксируется как внешняя | 3 | `TestService_Observe/external_after_own` |
 | внешняя запись перед нашей (окно debounce) | фиксируется до перезаписи | 3 | `TestService_Add_externalChangeBeforeWrite` |
-| своя запись | не фиксируется как внешняя | 3 | `TestReconciler_ownWrite` |
+| своя запись | не фиксируется как внешняя | 3 | `TestService_Observe/own_write` |
 | переполнение / ошибка fsnotify | немедленный rescan | 3 | `TestWatcher_overflow` (fake event source) |
 | пропущенное событие | rescan в пределах `rescan_interval` | 3 | `TestWatcher_rescan` (synctest) |
 | каталог `resolv.conf` удалён во время работы | `UNKNOWN`, watch переустанавливается на rescan | 2, 3 | `TestWatcher_dirRemoved` |
@@ -458,7 +458,7 @@ log:
 | T-10 | `handlers/grpc`: хендлеры, `TestErrorMapping` (код + `ErrorInfo.Reason` + `metadata.generation` для каждой строки), health, интерсепторы, reflection; строка `InvalidServerError` в `go-code-style` §2 | 1, 2, 6, 8, 12 | `feat(grpc): add read and write handlers` |
 | T-11 | загрузка конфига, дефолты, `configs/config.yaml`, `configs/local.yaml` | 12 | `feat(config): load and validate yaml config` |
 | T-12 | `cmd/dnsmgrd`: `app.go`, `flock`, слушатели, сигналы, `systemd/dnsmgrd.service` | 10, 11, 12 | `feat(server): wire dnsmgrd lifecycle and systemd unit` |
-| T-13 | `make run-local`: сборка, `configs/local.yaml`, каталоги `./.local/`, сокет `./.local/run/dnsmgr.sock` | 12 | `build(build): run dnsmgrd locally` |
+| T-13 | `make run-local`: сборка, `configs/local.yaml`, каталоги `./.local/`, сокет `./.local/run/grpc.sock` | 12 | `build(build): run dnsmgrd locally` |
 | — | `/verify` | | |
 | T-14 | `dnsctl`: cobra, `dnsclient`, вывод table/json, ошибки, коды выхода | 1, 13 | `feat(client): add dnsctl list add remove` |
 | — | `/verify` | | |
@@ -525,7 +525,7 @@ log:
 | 2026-12-03 | Watcher шлёт сигнал сразу после установки watch и на каждый rescan; потерянный каталог снимается с watch и переустанавливается на rescan | Изменение между стартовым `Observe` и установкой watch не теряется; inotify-watch на удалённый каталог мёртв |
 | 2026-12-03 | Ошибка fsnotify (в т.ч. `ErrEventOverflow`) → сигнал без debounce | События уже потеряны, ждать нечего |
 | 2026-12-03 | На старте «не совпадает с desired» включает отсутствующий файл при `generation > 0`: он тоже создаётся один раз (Q7) | Обрыв между persist и apply мог оставить файл удалённым так же, как старым |
-| 2026-12-03 | `TestReconciler_ownWrite`, `_noDNS`, `_listDuringPartialWrite`, `_externalAfterOwn` и `TestReconciler_enforce` «по режимам» (watcher + reconciler + сервис на `t.TempDir()`) проверяют отпечатки, а их ведёт `dns.Service`: эти тесты идут в T-9 вместе с сервисом; в T-8 reconciler тестируется на фейке сервиса | Решение принимает reconciler, факт изменения — сервис; тест на фейке не доказал бы работу отпечатков |
+| 2026-12-03 | `TestService_Observe/own_write`, `_noDNS`, `_listDuringPartialWrite`, `_externalAfterOwn` и `TestReconciler_enforce` «по режимам» (watcher + reconciler + сервис на `t.TempDir()`) проверяют отпечатки, а их ведёт `dns.Service`: эти тесты идут в T-9 вместе с сервисом; в T-8 reconciler тестируется на фейке сервиса | Решение принимает reconciler, факт изменения — сервис; тест на фейке не доказал бы работу отпечатков |
 | 2026-12-03 | Запись на месте открывает файл с `O_NONBLOCK` и проверяет тип по дескриптору | FIFO, подменённый после `Lstat`, иначе повесил бы запись под мьютексом сервиса |
 | 2026-12-03 | Fallback на месте не выполняется после `ErrNotDurable`, какой бы errno ни дал `fsync` каталога | Содержимое уже на месте; иначе `EROFS` после remount-ro превратил бы успешную запись в `APPLY_FAILED` |
 | 2026-12-03 | Один таймер на оба backoff; уже взведённый таймер перевзводится, если новый повтор должен сработать раньше | Иначе повтор неудавшегося apply ждал бы до 5 минут за ожиданием `enforce` |
@@ -535,6 +535,17 @@ log:
 | 2026-12-03 | Если на шаге 8 файл не читается, apply не выполняется: `APPLY_FAILED`, повтор reconciler'ом | Нельзя рендерить поверх содержимого, которое не удалось прочитать: потеряли бы `search`/`options` |
 | 2026-12-03 | `status_reason` и сообщения ошибок — на английском | Код, логи и сообщения API — английские по `CLAUDE.md`; русский — в документации и комментариях proto |
 | 2026-12-03 | Дефолты конфига — один `Config`-шаблон в `cmd/dnsmgrd`, поверх него `proto.Merge` пользовательского файла; затем `protovalidate` | Заданное в файле, даже `0` или `false`, перекрывает дефолт: явный `max_servers: 0` отклоняется валидацией, а не превращается в 3 |
+| 2026-12-04 | Тесты отпечатков (своя запись, no-dns, внешняя запись после нашей, частичная запись при GET) — на уровне `dns.Service` (`TestService_Observe/*`, `TestService_listDuringPartialWrite`); связку watcher + reconciler + сервис по режимам DHCP проверяет `TestReconciler_enforceModes` | Факт изменения определяет сервис; стековый тест дублировал бы его медленнее и с `Eventually` |
+| 2026-12-04 | Применение один раз на старте (Q7) пропускается, если файл — наше собственное содержимое (`Observation.OwnContent`: то, что сервис записал или импортировал bootstrap'ом) | REQ-11 «файл не переписывается» важнее Q7: после импорта доводить нечего. При `enforce` дрейф импорта (MAXNS, некорректная строка) применяется по политике |
+| 2026-12-04 | В маппинге ошибок `STATE_CORRUPTED` и `APPLY_FAILED` проверяются первыми | Их ошибки оборачивают и причину (`BACKUP_UNAVAILABLE`, симлинк): клиент должен узнать, что изменение закоммичено или запись заблокирована |
+| 2026-12-04 | Для `STATE_CORRUPTED`, `APPLY_FAILED`, `BACKUP_UNAVAILABLE`, `RESOLV_CONF_UNMANAGED` сообщение клиенту — константа; подробности — в логе | Пути и ошибки ОС не уходят клиенту (`go-code-style` §2) |
+| 2026-12-04 | Write health стартует `NOT_SERVING` до первой проверки backup и сразу падает, когда запись получила `BACKUP_UNAVAILABLE` или `STATE_CORRUPTED`; возвращается периодической проверкой | Иначе health врал бы до `rescan_interval` |
+| 2026-12-04 | Отменённый до persist запрос отклоняется (`context.Canceled`/`DeadlineExceeded`); с persist — доводится | Клиент, ушедший до коммита, иначе получил бы `ALREADY_EXISTS` на повтор того, чего не видел |
+| 2026-12-04 | Пустой запрос отклоняется и доменом (`ErrNoServers` → `InvalidArgument` на `servers`) | Не полагаться только на protovalidate |
+| 2026-12-04 | Симлинк с нечитаемой целью — `UNMANAGED`, запись отклоняется до коммита | Признак симлинка сохраняется в снимке и при ошибке чтения |
+| 2026-12-04 | Перед приёмом запросов `dnsmgrd` один раз читает файл (`Observe`) | Иначе первая запись приняла бы ещё не обработанное внешнее изменение за исходное состояние |
+| 2026-12-04 | Ошибка создания fsnotify-watcher'а (лимиты inotify) завершает `dnsmgrd` с кодом 1; systemd перезапускает (`Restart=on-failure`) | Без watcher'а внешние изменения видны только на rescan; лучше громко упасть |
+| 2026-12-04 | Длительности из конфига заменяют дефолт целиком, а не сливаются с ним | `proto.Merge` сливает `Duration` по полям: `debounce: 1s` давал 1.2 с |
 | 2026-12-02 | `debounce` ∈ (0, 10 с], `rescan_interval` ∈ [1 с, 1 ч] | Защита от опечаток в конфиге; спека диапазоны не задавала |
 | 2026-12-02 | Новый файл при записи на месте получает ровно `perm` (явный `chmod`) и `fsync` каталога | `OpenFile` применяет umask: при `UMask=0077` `resolv.conf` стал бы `0600` |
 
