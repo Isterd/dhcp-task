@@ -21,7 +21,8 @@ type Mode string
 // Apply modes, as in the apply_mode config key.
 const (
 	// ModeAuto renames over the file and falls back to an in-place write
-	// when rename fails with EBUSY or EXDEV (bind mount).
+	// when rename fails with EBUSY or EXDEV, or the temp file cannot be
+	// created in a read-only directory (EROFS): a bind-mounted file.
 	ModeAuto Mode = "auto"
 	// ModeRename only renames.
 	ModeRename Mode = "rename"
@@ -230,12 +231,14 @@ func (f *File) write(content []byte) error {
 	}
 
 	err := f.w.Replace(f.path, content, newFilePerm)
-	if f.mode == ModeRename || !bindMounted(err) {
+	// After ErrNotDurable the content is already in place, whatever errno
+	// the dir fsync gave (EROFS after an ext4 remount-ro): no fallback.
+	if f.mode == ModeRename || errors.Is(err, atomicwrite.ErrNotDurable) || !bindMounted(err) {
 		return err //nolint:wrapcheck // wrapped by Apply
 	}
 
 	f.warnOnce.Do(func() {
-		f.log.Warn("cannot replace resolv.conf (bind mount?), writing it in place from now on",
+		f.log.Warn("cannot replace resolv.conf, falling back to in-place writes (bind mount or read-only directory?)",
 			"path", f.path, "err", err)
 	})
 

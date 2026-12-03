@@ -343,6 +343,46 @@ func TestApply_renameFallback(t *testing.T) {
 	}
 }
 
+// REQ-10: a dir fsync that fails with EROFS after the rename is "not
+// durable", not a bind mount: success with a Warn, no in-place rewrite.
+func TestApply_notDurableEROFS(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.write(t, "nameserver 10.0.0.1\n", 0o644)
+	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.dir, 1, syscall.EROFS)
+
+	_, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, "nameserver 10.0.0.2\n", e.read(t))
+	assert.Equal(t, 0, e.fsys.Calls(atomicwritetest.OpOpenFile))
+}
+
+// REQ-9: a regular file is read with O_NOFOLLOW (a symlink swapped in after
+// Lstat fails the open); a symlink seen by Lstat is read through.
+func TestRead_flags(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.write(t, "nameserver 10.0.0.1\n", 0o644)
+	f := e.file(t, resolvfile.ModeAuto)
+	_, err := f.Read(t.Context())
+	require.NoError(t, err)
+
+	require.NoError(t, os.Remove(e.path))
+	target := filepath.Join(e.dir, "stub")
+	require.NoError(t, os.WriteFile(target, []byte("x"), 0o600))
+	require.NoError(t, os.Symlink(target, e.path))
+	_, err = f.Read(t.Context())
+	require.NoError(t, err)
+
+	flags := e.fsys.ReadFlags()
+	require.Len(t, flags, 2)
+	assert.NotZero(t, flags[0]&syscall.O_NOFOLLOW)
+	assert.NotZero(t, flags[0]&syscall.O_NONBLOCK)
+	assert.Zero(t, flags[1]&syscall.O_NOFOLLOW)
+	assert.NotZero(t, flags[1]&syscall.O_NONBLOCK)
+}
+
 // REQ-10: other rename errors are not a bind mount: no fallback, no Warn.
 func TestApply_noFallback(t *testing.T) {
 	t.Parallel()
