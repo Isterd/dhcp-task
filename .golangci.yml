@@ -139,6 +139,16 @@ linters:
           allow:
             - $gostd
             - github.com/yadro/dnsmgr/internal/fsutil/atomicwrite
+        dnsfile:
+          list-mode: strict
+          files:
+            - "**/internal/dnsfile/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/yadro/dnsmgr/internal/dns
+            - github.com/yadro/dnsmgr/internal/resolvfile
+            - github.com/yadro/dnsmgr/internal/resolvconf
 
   exclusions:
     generated: strict
