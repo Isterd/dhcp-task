@@ -58,6 +58,7 @@ Rules:
   | `ErrApply` (wrapped) | `Internal` | `APPLY_FAILED` |
   | `ErrStateCorrupted` | `Internal` | `STATE_CORRUPTED` |
   | `*InvalidServerError{Index}` (`errors.As`) | `InvalidArgument` | — (`BadRequest.FieldViolation` on `servers[Index].address`) |
+  | `ErrNoServers` | `InvalidArgument` | — (`BadRequest.FieldViolation` on `servers`) |
   | validation (protovalidate) | `InvalidArgument` | — (field violations in details) |
 
   Keep this table in sync with the code.
