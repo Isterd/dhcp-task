@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
@@ -48,6 +53,15 @@ type running struct {
 	wait   func() error
 	read   dnsmgrv1.DnsReadServiceClient
 	write  dnsmgrv1.DnsWriteServiceClient
+	health healthpb.HealthClient
+}
+
+func (r *running) writeHealth(t *testing.T) healthpb.HealthCheckResponse_ServingStatus {
+	t.Helper()
+	resp, err := r.health.Check(t.Context(), &healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"})
+	require.NoError(t, err)
+
+	return resp.GetStatus()
 }
 
 func startApp(t *testing.T, cfg *configv1.Config) *running {
@@ -68,6 +82,7 @@ func startApp(t *testing.T, cfg *configv1.Config) *running {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	r.read, r.write = dnsmgrv1.NewDnsReadServiceClient(conn), dnsmgrv1.NewDnsWriteServiceClient(conn)
+	r.health = healthpb.NewHealthClient(conn)
 
 	return r
 }
@@ -134,21 +149,109 @@ func TestApp_shutdown(t *testing.T) {
 	require.NoError(t, err, "the lock is released")
 }
 
-// REQ-11: bootstrap imports the file as generation 1 and leaves it as is.
+// REQ-11: bootstrap imports the file and never rewrites it, also when the
+// import leaves it DRIFTED (more than max_servers, a malformed line) and
+// the startup apply-once (Q7) runs.
 func TestApp_bootstrap(t *testing.T) {
 	t.Parallel()
-	cfg := testConfig(t, t.TempDir())
-	cfg.BootstrapFromResolvConf = true
-	const content = "nameserver 10.0.0.1\n# c\nnameserver 10.0.0.2\n"
-	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte(content), 0o600))
+	tests := []struct {
+		name    string
+		content string
+		gen     uint64
+		status  dnsmgrv1.SyncStatus
+	}{
+		{
+			name: "imports", content: "nameserver 10.0.0.1\n# c\nnameserver 10.0.0.2\n",
+			gen: 1, status: dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC,
+		},
+		{
+			name:    "more_than_max",
+			content: "nameserver 10.0.0.1\nnameserver 10.0.0.2\nnameserver 10.0.0.3\nnameserver 10.0.0.4\n",
+			gen:     1, status: dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED,
+		},
+		{
+			name: "malformed_line", content: "nameserver 10.0.0.1\nnameserver foo\n",
+			gen: 1, status: dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED,
+		},
+		{name: "empty", content: "# nothing\n", gen: 0, status: dnsmgrv1.SyncStatus_SYNC_STATUS_UNKNOWN},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := testConfig(t, t.TempDir())
+			cfg.BootstrapFromResolvConf = true
+			require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte(tt.content), 0o600))
+			r := startApp(t, cfg)
+
+			resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.gen, resp.GetGeneration())
+			assert.Equal(t, tt.status, resp.GetStatus())
+			// The startup apply-once would run right away; give it time to.
+			require.Never(t, func() bool { return readFile(t, cfg.GetResolvConfPath()) != tt.content },
+				time.Second, tick)
+		})
+	}
+}
+
+// REQ-6, REQ-12: without the backup the daemon starts, reads work, writes
+// are refused and write health is NOT_SERVING; the backup coming back
+// restores writes without a restart.
+func TestApp_backupMissing(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := testConfig(t, root)
+	require.NoError(t, os.Remove(cfg.GetBackup().GetDir()))
+	cfg.RescanInterval = durationpb.New(time.Second)
 	r := startApp(t, cfg)
 
-	resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
-
+	_, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
 	require.NoError(t, err)
-	assert.Equal(t, uint64(1), resp.GetGeneration())
-	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC, resp.GetStatus())
-	assert.Equal(t, content, readFile(t, cfg.GetResolvConfPath()))
+	_, err = r.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	assert.Equal(t, healthpb.HealthCheckResponse_NOT_SERVING, r.writeHealth(t))
+	assert.NoFileExists(t, cfg.GetResolvConfPath())
+
+	require.NoError(t, os.Mkdir(cfg.GetBackup().GetDir(), 0o750))
+	require.Eventually(t, func() bool { return r.writeHealth(t) == healthpb.HealthCheckResponse_SERVING },
+		eventually, tick)
+	_, err = r.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	require.NoError(t, err)
+}
+
+// REQ-12: a leftover socket is replaced, any other file at the socket path
+// stops the start, and the socket gets the configured mode.
+func TestApp_listen(t *testing.T) {
+	t.Parallel()
+	t.Run("stale_socket", func(t *testing.T) {
+		t.Parallel()
+		cfg := testConfig(t, t.TempDir())
+		var lc net.ListenConfig
+		l, err := lc.Listen(t.Context(), "unix", cfg.GetListen().GetUnixSocket())
+		require.NoError(t, err)
+		ul, ok := l.(*net.UnixListener)
+		require.True(t, ok)
+		ul.SetUnlinkOnClose(false)
+		require.NoError(t, l.Close())
+
+		a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+		t.Cleanup(a.close)
+		info, err := os.Stat(cfg.GetListen().GetUnixSocket())
+		require.NoError(t, err)
+		assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm())
+	})
+	t.Run("not_a_socket", func(t *testing.T) {
+		t.Parallel()
+		cfg := testConfig(t, t.TempDir())
+		require.NoError(t, os.WriteFile(cfg.GetListen().GetUnixSocket(), []byte("x"), 0o600))
+
+		_, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+
+		require.ErrorIs(t, err, errNotSocket)
+		assert.FileExists(t, cfg.GetListen().GetUnixSocket(), "never removes what is not a socket")
+	})
 }
 
 // REQ-4, Q7: a start with desired committed and the file drifted applies

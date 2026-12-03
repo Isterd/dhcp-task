@@ -29,7 +29,7 @@ import (
 
 const (
 	shutdownTimeout = 10 * time.Second
-	lockFile        = ".lock"
+	lockFile        = "dnsmgrd.lock"
 	stateDirPerm    = 0o750
 	lockFilePerm    = 0o600
 )
@@ -86,6 +86,11 @@ func newApp(ctx context.Context, cfg *configv1.Config, log *slog.Logger) (_ *app
 	}, state, store, dnsfile.New(rf), time.Now, log)
 	if cfg.GetBootstrapFromResolvConf() {
 		a.svc.Bootstrap(ctx)
+	}
+	// Learn the current file before any request: otherwise the first write
+	// would take a pending external change for the starting point.
+	if _, err := a.svc.Observe(ctx); err != nil {
+		log.Warn("cannot read resolv.conf at startup", "err", err)
 	}
 
 	a.srv, a.health, err = grpchandler.NewServer(a.svc, grpchandler.Options{Reflection: cfg.GetListen().GetReflection()},
