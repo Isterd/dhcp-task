@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"buf.build/go/protovalidate"
 	"google.golang.org/grpc"
@@ -32,6 +33,7 @@ func newGRPCServer(
 	reflectionEnabled bool,
 	svc Service,
 	h *health.Health,
+	now func() time.Time,
 	log *slog.Logger,
 ) (*grpc.Server, error) {
 	validator, err := protovalidate.New()
@@ -42,13 +44,13 @@ func newGRPCServer(
 	srv := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(
 			recoverInterceptor(log),
-			logInterceptor(log),
+			logInterceptor(now, log),
 			validateInterceptor(validator, log),
 		),
 	)
 
 	services := []service{
-		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: dnshandler.NewReadService(svc, log)},
+		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: dnshandler.NewReadService(svc)},
 		{desc: &dnsmgrv1.DnsWriteService_ServiceDesc, impl: dnshandler.NewWriteService(svc, h, log)},
 		{desc: &healthpb.Health_ServiceDesc, impl: h.Server()},
 	}

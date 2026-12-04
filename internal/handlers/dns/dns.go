@@ -18,16 +18,12 @@ type ReadService struct {
 	dnsmgrv1.UnimplementedDnsReadServiceServer
 
 	svc reader
-	log *slog.Logger
 }
 
 var _ dnsmgrv1.DnsReadServiceServer = (*ReadService)(nil)
 
-func NewReadService(svc reader, log *slog.Logger) *ReadService {
-	return &ReadService{
-		svc: svc,
-		log: log,
-	}
+func NewReadService(svc reader) *ReadService {
+	return &ReadService{svc: svc}
 }
 
 func (s *ReadService) ListServers(

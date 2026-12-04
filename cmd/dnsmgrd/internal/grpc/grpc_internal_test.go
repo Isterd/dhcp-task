@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,7 +52,13 @@ func (f *fakeService) Remove(_ context.Context, s []string) (dns.Observation, er
 func newTestServer(t *testing.T, svc Service, reflectionEnabled bool) *grpc.Server {
 	t.Helper()
 
-	srv, err := newGRPCServer(reflectionEnabled, svc, health.New(), slog.New(slog.DiscardHandler))
+	srv, err := newGRPCServer(
+		reflectionEnabled,
+		svc,
+		health.New(),
+		time.Now,
+		slog.New(slog.DiscardHandler),
+	)
 	require.NoError(t, err)
 
 	return srv

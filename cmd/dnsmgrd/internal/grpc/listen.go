@@ -18,7 +18,11 @@ const socketDirPerm = 0o750
 
 var errNotSocket = errors.New("exists and is not a socket")
 
-func listen(ctx context.Context, cfg *configv1.Listen, log *slog.Logger) (_ []net.Listener, err error) {
+func listen(
+	ctx context.Context,
+	cfg *configv1.Listen,
+	log *slog.Logger,
+) (_ []net.Listener, err error) {
 	var listeners []net.Listener
 
 	defer func() {

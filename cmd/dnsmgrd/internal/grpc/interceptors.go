@@ -42,14 +42,14 @@ func recoverInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
 	}
 }
 
-func logInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
+func logInterceptor(now func() time.Time, log *slog.Logger) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context,
 		req any,
 		info *grpc.UnaryServerInfo,
 		next grpc.UnaryHandler,
 	) (any, error) {
-		start := time.Now()
+		start := now()
 
 		resp, err := next(ctx, req)
 
@@ -58,7 +58,7 @@ func logInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
 			"rpc",
 			"method", info.FullMethod,
 			"code", status.Code(err).String(),
-			"took", time.Since(start),
+			"took", now().Sub(start),
 		)
 
 		return resp, err

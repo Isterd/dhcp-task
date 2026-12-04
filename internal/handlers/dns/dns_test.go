@@ -60,7 +60,7 @@ func start(t *testing.T, svc *fakeService) *client {
 	hs := health.New()
 
 	srv := grpc.NewServer()
-	dnsmgrv1.RegisterDnsReadServiceServer(srv, dnshandler.NewReadService(svc, log))
+	dnsmgrv1.RegisterDnsReadServiceServer(srv, dnshandler.NewReadService(svc))
 	dnsmgrv1.RegisterDnsWriteServiceServer(srv, dnshandler.NewWriteService(svc, hs, log))
 	healthpb.RegisterHealthServer(srv, hs.Server())
 

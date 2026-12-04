@@ -24,10 +24,16 @@ type Server struct {
 	listeners []net.Listener
 }
 
-func New(ctx context.Context, cfg *configv1.Listen, svc Service, log *slog.Logger) (*Server, error) {
+func New(
+	ctx context.Context,
+	cfg *configv1.Listen,
+	svc Service,
+	now func() time.Time,
+	log *slog.Logger,
+) (*Server, error) {
 	h := health.New()
 
-	srv, err := newGRPCServer(cfg.GetReflection(), svc, h, log)
+	srv, err := newGRPCServer(cfg.GetReflection(), svc, h, now, log)
 	if err != nil {
 		return nil, err
 	}

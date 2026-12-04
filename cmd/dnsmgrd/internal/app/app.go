@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -55,7 +56,7 @@ func New(ctx context.Context, cfg *configv1.Config, log *slog.Logger) (_ *App, e
 
 	a.svc = initService(ctx, cfg, state, store, file, log)
 
-	a.server, err = grpcserver.New(ctx, cfg.GetListen(), a.svc, log)
+	a.server, err = grpcserver.New(ctx, cfg.GetListen(), a.svc, time.Now, log)
 	if err != nil {
 		return nil, fmt.Errorf("init grpc server: %w", err)
 	}
