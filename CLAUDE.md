@@ -40,7 +40,8 @@ internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+
 internal/reconciler/    external-change detection, drift policy report|enforce, backoff
 internal/logattr/       shared log attribute keys
 internal/handlers/      dns/ (dns.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/
-configs/ systemd/ docs/
+configs/ systemd/
+docs/                   pillars (index, build, execution, architecture, configuration, cli, failure-scenarios, ai-process), c4/, gen/, specs/
 ```
 
 ## Commands
@@ -100,7 +101,7 @@ Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-sce
 2. Implement in small commits that follow the spec's plan (T-N → REQ-N). Each commit passes `make check` on its own.
 3. After each significant step, run `/verify`. Fix blockers and majors before moving on.
 4. Ambiguity that affects the API, the config or the on-disk format → ask the user. Smaller decisions → decide, then record them in the spec's "Принятые решения".
-5. Notable disagreements with an agent's suggestion → the decision log in `docs/ai-process.md`.
+5. Notable disagreements with an agent's suggestion → the spec's "Принятые решения", with who proposed what.
 
 ## Never
 
@@ -117,4 +118,4 @@ Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-sce
 
 ## Keeping this file alive
 
-When the user corrects the same agent mistake twice, add a rule here (or to the relevant skill) in a separate commit, `chore(ai): ...`, and log it in `docs/ai-process.md` → "Журнал правок CLAUDE.md". Keep this file under ~150 lines. Move details into skills.
+When the user corrects the same agent mistake twice, add a rule here (or to the relevant skill) in a separate commit, `chore(ai): ...`; the commit body says which mistake it prevents. Keep this file under ~150 lines. Move details into skills.

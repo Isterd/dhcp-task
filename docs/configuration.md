@@ -1,47 +1,25 @@
-# Конфигурация и эксплуатация dnsmgrd
+# Конфигурация
 
-Конфиг — YAML, путь задаётся флагом `--config` (по умолчанию `/etc/dnsmgr/config.yaml`). Неизвестный ключ или невалидное значение — отказ старта с понятной ошибкой. Дефолты с комментариями — [`cmd/dnsmgrd/internal/config/default_config.yaml`](../cmd/dnsmgrd/internal/config/default_config.yaml): единственное место, где они заданы; файл пользователя накладывается на них по ключам. Ключ без значения или с пустой строкой берёт дефолт; `0` и `false` его перекрывают. Ключи — как в таблице (`max_servers`) или в lowerCamelCase (`maxServers`). Пример для локального запуска — [`configs/local.yaml`](../configs/local.yaml). Полное описание полей и правил проверки генерируется из `config.proto` — [справочник конфига](gen/config/dnsmgr_config.md).
+Конфиг — YAML, путь задаёт флаг `--config` (по умолчанию `/etc/dnsmgr/config.yaml`). Полный список полей, дефолты и правила проверки — в [справочнике конфига](gen/config/dnsmgr_config.md), он генерируется из `config.proto`. Здесь — как выбирать значения.
 
-| Ключ | По умолчанию | Смысл |
+## Как читается файл
+
+- Дефолты лежат в [`cmd/dnsmgrd/internal/config/default_config.yaml`](../cmd/dnsmgrd/internal/config/default_config.yaml), он встроен в бинарник. Файл пользователя накладывается на них по ключам, поэтому писать стоит только то, что отличается.
+- Ключ без значения или с пустой строкой берёт дефолт; `0` и `false` его перекрывают.
+- Ключи пишутся как в справочнике (`max_servers`) или в lowerCamelCase (`maxServers`). Один ключ в двух написаниях — ошибка.
+- Значения enum — короткие (`info`, `enforce`, `inplace`) или полные (`LOG_LEVEL_INFO`). На неизвестное значение сервис называет поле и перечисляет допустимые: `log.level: unknown value "verbose", allowed: debug, info, warn, error`.
+- Неизвестный ключ или невалидное значение — отказ старта с кодом 1.
+- Единственный обязательный ключ — `backup.dir`.
+
+## `drift_policy`: report или enforce
+
+| | `report` (по умолчанию) | `enforce` |
 |---|---|---|
-| `node_id` | hostname | идентификатор узла, пишется в состояние |
-| `max_servers` | `3` | максимум серверов, 1..3 (glibc использует первые три) |
-| `resolv_conf_path` | `/etc/resolv.conf` | управляемый файл |
-| `apply_mode` | `auto` | `auto` — rename, при bind mount (`EBUSY`/`EXDEV`/`EROFS`) — запись на месте; `rename`; `inplace` |
-| `bootstrap_from_resolv_conf` | `false` | при первом старте взять серверы из файла как `generation = 1`, файл не трогать |
-| `state_dir` | `/var/lib/dnsmgr` | основная копия состояния (системный диск) |
-| `backup.dir` | — (обязательно) | точка монтирования резервного диска; копия лежит в `<dir>/dnsmgr/` |
-| `backup.required` | `true` | без backup запись отклоняется с `BACKUP_UNAVAILABLE` |
-| `backup.require_mountpoint` | `true` | backup доступен, только если `dir` — точка монтирования |
-| `drift_policy` | `report` | `report` — показывать расхождение; `enforce` — возвращать desired с backoff 1 с → ×2 → 5 мин |
-| `debounce` | `0.2s` | пауза после последнего события FS перед чтением файла |
-| `rescan_interval` | `30s` | полное перечитывание файла и проверка backup |
-| `listen.unix_socket` | `/run/dnsmgr/grpc.sock` | сокет gRPC |
-| `listen.unix_socket_mode` | `"0600"` | права сокета (строкой, чтобы YAML не испортил восьмеричное число) |
-| `listen.tcp_address` | пусто | TCP-слушатель без TLS и аутентификации; по умолчанию выключен |
-| `listen.reflection` | `false` | gRPC reflection |
-| `log.level` / `log.format` | `info` / `text` | `debug`/`info`/`warn`/`error`; `text`/`json` |
+| Внешнее изменение `resolv.conf` | показывается в `dnsctl list` (`DRIFTED`, время изменения) и в логе | то же, и desired возвращается в файл |
+| DHCP-клиент переписывает файл снова и снова | ничего не происходит | интервалы растут 1 с → ×2 → 5 мин, в логе `Warn` с подсказкой, как настроить клиент |
+| Когда выбирать | DHCP-клиент на контроллере может законно менять DNS, и решать должен человек | DNS задаёт только оператор, а DHCP-клиент нельзя или некогда перенастроить |
 
-## systemd
-
-Юнит — [`systemd/dnsmgrd.service`](../systemd/dnsmgrd.service). Важное:
-
-- `WantsMountsFor=/mnt/backup` и `ReadWritePaths=/etc -/mnt/backup`: сервис стартует и без резервного диска. Чтение работает, запись отклоняется с `BACKUP_UNAVAILABLE`, health `dnsmgr.v1.DnsWriteService` — `NOT_SERVING`. Диск смонтировали — запись снова принимается без рестарта.
-- **Путь backup указан дважды — в юните и в конфиге. Меняете один — меняйте и другой.**
-- На systemd старше 256 нет `WantsMountsFor=`: замените на `After=<unit монтирования>` без `Requires=`.
-- `/etc` открыт на запись целиком: rename поверх `resolv.conf` требует записи в каталог.
-
-## Health
-
-`grpc.health.v1.Health/Check`:
-
-- `dnsmgr.v1.DnsReadService` — всегда `SERVING`;
-- `dnsmgr.v1.DnsWriteService` — `NOT_SERVING` до первой проверки backup после старта, пока недоступен обязательный backup и после `STATE_CORRUPTED`. Падает сразу, как только запись получила такую ошибку; возвращается периодической проверкой (`rescan_interval`);
-- `""` — общий статус процесса.
-
-## Когда DHCP-клиент перетирает resolv.conf
-
-`dnsctl list` показывает `DRIFTED` и время внешнего изменения, в логе — серверы до и после. Сервис не правит конфигурацию DHCP-клиента; чтобы тот оставил DNS в покое:
+Сервис не трогает конфигурацию DHCP-клиента. Правильное решение при постоянном дрейфе — запретить клиенту писать DNS:
 
 | Клиент | Что сделать |
 |---|---|
@@ -50,10 +28,71 @@
 | dhcpcd | `nohook resolv.conf` в `dhcpcd.conf` |
 | systemd-networkd | `[DHCPv4] UseDNS=no` |
 
-Если `resolv.conf` — симлинк (systemd-resolved, resolvconf), файлом владеет другая подсистема: статус `UNMANAGED`, запись отклоняется с `RESOLV_CONF_UNMANAGED`.
+При любой политике незавершённое применение собственной записи (`APPLY_FAILED`) повторяется. Пустой desired поверх файла с серверами автоматически не применяется.
 
-## Восстановление
+## `apply_mode`
 
-- **Заменили системный диск.** На старте состояние восстанавливается из резервной копии, основная переписывается.
-- **Резервный диск подключили после старта с пустым системным диском.** Запись отвечает `STATE_CORRUPTED`, чтобы не затереть более новую копию; перезапустите сервис — он загрузит её.
-- **`STATE_CORRUPTED` после сбоя компенсирующей записи.** Запись заблокирована до рестарта; после рестарта побеждает копия с наибольшим `generation`, повреждённые лежат рядом как `state.json.corrupt-<ts>`.
+| Значение | Как пишется файл | Когда выбирать |
+|---|---|---|
+| `auto` (по умолчанию) | rename; при `EBUSY`/`EXDEV`/`EROFS` — на месте, с одним `Warn` | почти всегда |
+| `rename` | только атомарный rename; bind mount — ошибка `APPLY_FAILED` | нужно гарантировать, что читатель никогда не увидит полузаписанный файл |
+| `inplace` | всегда truncate + write | `resolv.conf` заведомо bind mount (контейнер), предупреждение в логе не нужно |
+
+Если `resolv.conf` — симлинк (systemd-resolved, resolvconf), сервис в него не пишет ни в каком режиме: статус `UNMANAGED`, запись отклоняется с `RESOLV_CONF_UNMANAGED`.
+
+## Резервный диск: `backup.*`
+
+- `backup.dir` — точка монтирования резервного диска. Копия лежит в `<dir>/dnsmgr/state.json`; сам `dir` сервис не создаёт. Этот же путь указан в `ReadWritePaths=` юнита, см. [Запуск](execution.md#резервный-диск).
+- `backup.require_mountpoint: true` (по умолчанию): копия доступна, только если `dir` — точка монтирования, то есть у него другой `st_dev`, чем у родителя. Без этого несмонтированный диск выглядел бы как пустой каталог на системном диске, и «резервная» копия пропала бы вместе с ним. Отключайте только для тестов и `make run-local`.
+- `backup.required: true` (по умолчанию): без доступного backup запись отклоняется с `BACKUP_UNAVAILABLE`, write health `NOT_SERVING`. `false` — запись идёт только в primary с `Warn`, а когда диск вернётся, копия выравнивается. Это ослабляет главную гарантию: изменение, сделанное без backup, потеряется вместе с системным диском.
+
+## `node_id`
+
+Пишется в каждую копию состояния. По умолчанию — hostname. Задайте явно, если hostname контроллера может смениться: он понадобится, чтобы отличать узлы, когда появится кластер.
+
+## `bootstrap_from_resolv_conf`
+
+При первом старте, когда нет ни одной валидной копии состояния, серверы из `resolv.conf` (не больше `max_servers`) становятся desired с `generation = 1`, а сам файл не переписывается. Включайте при установке на работающий контроллер, чтобы не начинать с пустого desired. Если копии состояния уже есть, флаг ничего не делает.
+
+## Примеры
+
+Обычная установка: DHCP-клиент настроен не трогать DNS, сервис только сообщает о расхождениях.
+
+```yaml
+backup:
+  dir: /mnt/backup
+bootstrap_from_resolv_conf: true
+```
+
+DNS задаёт только оператор, DHCP-клиент перенастроить нельзя.
+
+```yaml
+backup:
+  dir: /mnt/backup
+drift_policy: enforce
+```
+
+Контейнер с bind-mounted `resolv.conf` и логами для сборщика.
+
+```yaml
+apply_mode: inplace
+state_dir: /data/dnsmgr
+backup:
+  dir: /backup
+log:
+  format: json
+```
+
+Отладка на стенде: подробный лог с местом вызова, reflection для `grpcurl`.
+
+```yaml
+backup:
+  dir: /mnt/backup
+listen:
+  reflection: true
+log:
+  level: debug
+  add_source: true
+```
+
+Локальный запуск без root — [`configs/local.yaml`](../configs/local.yaml), используется `make run-local`.

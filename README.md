@@ -1,36 +1,28 @@
 # dnsmgr
 
-Сервис `dnsmgrd` (gRPC) и CLI `dnsctl` для управления DNS-серверами (`nameserver` в `/etc/resolv.conf`) на контроллере СХД.
-Сервис хранит желаемый список серверов в двух копиях (системный и резервный диск), применяет его к `resolv.conf` и сообщает о внешних изменениях файла, например от DHCP-клиента.
+Демон `dnsmgrd` и CLI `dnsctl` управляют DNS-серверами контроллера СХД: строками `nameserver` в `/etc/resolv.conf`. Сервис хранит желаемый список в двух копиях, на системном и резервном диске, применяет его к файлу и замечает, когда файл переписал кто-то другой, например DHCP-клиент.
 
-## Сборка
-
-Нужны Go (версия — в `go.mod`, тулчейн скачивается автоматически) и в `PATH`: golangci-lint v2, buf, protoc-gen-go, protoc-gen-go-grpc, protoc-gen-doc, mockery v3, jq, по желанию shellcheck. Версии, с которыми работает CI, — в `.github/workflows/ci.yml`.
+## Быстрый старт
 
 ```bash
-make check-deps  # проверить, что инструменты установлены
-make build   # bin/dnsmgrd и bin/dnsctl
-make check   # gogen-check, lint, test, build — обязательный прогон перед коммитом
-make help    # все таргеты
+make check-deps && make build && make run-local     # терминал 1: dnsmgrd, всё в ./.local/
+```
+
+```bash
+bin/dnsctl --socket .local/run/grpc.sock list       # терминал 2
+bin/dnsctl --socket .local/run/grpc.sock add 1.1.1.1 8.8.8.8
+bin/dnsctl --socket .local/run/grpc.sock remove 8.8.8.8
 ```
 
 ## Документация
 
-- [Архитектура](docs/architecture.md) — пакеты, поток записи, хранение, внешние изменения.
-- [Конфигурация и эксплуатация](docs/configuration.md) — ключи конфига, systemd, health, восстановление.
-- [CLI `dnsctl`](docs/cli.md) — команды, вывод, ошибки и коды выхода.
-- [Справочник gRPC API](docs/gen/proto/dnsmgr_api.md) и [справочник конфига](docs/gen/config/dnsmgr_config.md) — генерируются из комментариев proto (`make gogen`).
-- [Сценарии отказов](docs/failure-scenarios.md) — ручная проверка на `make run-local`.
-- [Спека 0001](docs/specs/0001-dns-management/README.md) — требования REQ-N и принятые решения.
-
-## Локальный запуск
-
-```bash
-make run-local                                       # dnsmgrd, всё в ./.local/
-bin/dnsctl --socket .local/run/grpc.sock list        # в другом терминале
-bin/dnsctl --socket .local/run/grpc.sock add 1.1.1.1
-```
-
-## Как устроена разработка
-
-Проект разрабатывается с ИИ-агентами (Claude Code) по спекам с нумерованными требованиями. Роли, guardrails, формат коммитов и журнал решений описаны в [`docs/ai-process.md`](docs/ai-process.md); правила для агента — в [`CLAUDE.md`](CLAUDE.md).
+- [Обзор](docs/index.md)
+- [Сборка](docs/build.md) — инструменты, make-таргеты, генерация, тесты
+- [Запуск](docs/execution.md) — systemd, права, резервный диск, health, логи
+- [Архитектура](docs/architecture.md) — компоненты, C4, потоки записи и чтения, хранение
+- [Конфигурация](docs/configuration.md) и [справочник конфига](docs/gen/config/dnsmgr_config.md)
+- [Справочник gRPC API](docs/gen/proto/dnsmgr_api.md)
+- [CLI `dnsctl`](docs/cli.md)
+- [Сценарии отказов](docs/failure-scenarios.md)
+- [Разработка с ИИ-агентами](docs/ai-process.md)
+- [Спека 0001](docs/specs/0001-dns-management/README.md)

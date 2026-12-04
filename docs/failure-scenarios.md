@@ -1,6 +1,6 @@
 # Сценарии отказов: ручная проверка
 
-Автотесты покрывают все строки таблицы отказов из [спеки](specs/0001-dns-management/README.md#сценарии-отказов). Здесь — как воспроизвести их руками на `make run-local`: все команды работают только внутри `./.local/`, системные пути не трогаются.
+Автотесты покрывают все строки таблицы отказов из [спеки](specs/0001-dns-management/README.md#сценарии-отказов); сценарии с настоящим демоном и fsnotify — под тегом `integration` (`make test-integration`). Здесь — как воспроизвести отказы руками на `make run-local`: все команды работают только внутри `./.local/`, системные пути не трогаются. Сообщения логов и `dnsctl` — дословные.
 
 Подготовка, в двух терминалах:
 
@@ -24,7 +24,7 @@ dnsctl add 10.0.0.1 10.0.0.2                     # desired задан, generatio
 | inplace, частичная запись | `head -c 12 new > "$f"; sleep 0.1; tail -c +13 new >> "$f"` | одно изменение после записи | то же |
 | delete-create | `rm "$f"; sleep 1; cat new > "$f"` | пока файла нет — `UNKNOWN` «resolv.conf not found» | файл пересоздаётся |
 | no-dns (lease без DNS) | `{ echo 'search corp.example'; grep '^nameserver' "$f"; } > "$f.tmp" && mv -f "$f.tmp" "$f"` | изменение записано, статус остаётся `IN_SYNC` | ничего не делает |
-| wipe-dns | `grep -v '^nameserver' "$f" > "$f.tmp" && mv -f "$f.tmp" "$f"` | `DRIFTED`, applied пуст | серверы возвращаются |
+| wipe-dns | `{ grep -v '^nameserver' "$f" \|\| true; } > "$f.tmp" && mv -f "$f.tmp" "$f"` | `DRIFTED`, applied пуст | серверы возвращаются |
 | symlink (systemd-resolved) | `cp new .local/run/other-resolv.conf && ln -sfn "$PWD/.local/run/other-resolv.conf" "$f"` | `UNMANAGED` с подсказкой о владельце; `dnsctl add` → «managed by another subsystem» | файл не трогается |
 | flap N S | rename N раз через S секунд | N изменений | интервалы между возвратами растут (1, 2, 4 … 300 с), в логе `Warn` со счётчиком и подсказкой про DHCP-клиенты |
 

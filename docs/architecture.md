@@ -1,56 +1,114 @@
-# Архитектура dnsmgr
+# Архитектура
 
-Требования и решения — в спеке [`specs/0001-dns-management`](specs/0001-dns-management/README.md); здесь — как это устроено в коде.
+Почему выбраны именно эти решения — в [спеке](specs/0001-dns-management/README.md), раздел «Принятые решения». Здесь описано, как это устроено в коде сейчас. Диаграммы спеки остаются там как исходный дизайн; актуальные — в `docs/c4/`.
+
+## Диаграммы C4
+
+| Уровень | Файл | Что показывает |
+|---|---|---|
+| C1, контекст | [`c4/c1-context.puml`](c4/c1-context.puml) | оператор, `dnsctl`, `dnsmgrd`, DHCP-клиент, `resolv.conf`, два диска |
+| C2, контейнеры | [`c4/c2-container.puml`](c4/c2-container.puml) | два бинарника, файлы, systemd |
+| C3, компоненты | [`c4/c3-component.puml`](c4/c3-component.puml) | пакеты `dnsmgrd` и вызовы между ними |
+
+Рендер: `make diagrams` (нужен plantuml).
 
 ## Два состояния
 
-- **desired** — желаемый список DNS-серверов. Источник правды, хранится сервисом.
-- **applied** — `nameserver`-строки, которые реально лежат в `resolv.conf`. Читаются заново на каждый `ListServers`, кеша нет.
+- **desired** — желаемый список серверов. Источник правды, хранится сервисом в двух копиях.
+- **applied** — строки `nameserver`, которые реально лежат в `resolv.conf`. Читаются заново на каждый `ListServers`, кеша нет.
 
-Статус (`IN_SYNC`, `DRIFTED`, `UNKNOWN`, `UNMANAGED`) — результат сравнения этих двух списков с учётом порядка.
+Статус — результат сравнения двух списков с учётом порядка:
 
-## Пакеты
-
-```
-dnsctl (client/) ──gRPC──► internal/handlers/dns ──► internal/dns.Service
-                                                         │        │
-                                       internal/storage ◄┘        └► internal/resolvfile
-                                       (primary + backup)               │
-                                                                internal/resolvconf
-internal/watcher ──сигнал──► internal/reconciler ──► dns.Service (Observe / Reapply / CheckWrites)
-```
-
-| Пакет | Что делает |
+| Статус | Когда |
 |---|---|
-| `internal/dns` | домен: состояние, статус, правила адресов, сценарии List/Add/Remove/Observe/Reapply/Bootstrap; зависит только от своих интерфейсов `Store` и `ResolvFile` |
-| `internal/storage` | две копии состояния (системный и резервный диск), checksum, `generation`, восстановление на старте, компенсирующая запись |
-| `internal/fsutil/atomicwrite` | атомарная замена файла (temp + fsync + rename + fsync каталога) и запись на месте для bind mount |
-| `internal/resolvconf` | разбор и сборка `resolv.conf` без потери байтов, правила glibc |
-| `internal/resolvfile` | реализует порт домена `dns.ResolvFile`: чтение и разбор через `resolvconf`, отпечаток, запись `resolv.conf` по `apply_mode`; симлинк не пишется |
-| `internal/watcher` | fsnotify на каталог файла, debounce, периодический rescan |
-| `internal/reconciler` | реакция на изменения: `report` / `enforce` с backoff, повтор неудачного apply, write health |
-| `internal/handlers/dns` | gRPC-хендлеры `DnsReadService` и `DnsWriteService` (`dns.go`), преобразование в proto (`convert.go`) |
-| `internal/handlers/errmap` | единый маппинг доменных ошибок в gRPC-статус и `ErrorInfo` |
-| `internal/handlers/health` | health: чтение и запись по отдельности |
-| `cmd/dnsmgrd` | `main` → `internal/cli` (флаги, сигналы, коды выхода) → `internal/config` (встроенные дефолты + файл, валидация) → `internal/app` (`flock`, сборка зависимостей, жизненный цикл) → `internal/grpc` (слушатели, gRPC-сервер, интерсепторы, reflection) |
-| `client/` | `dnsctl`: cobra-CLI и типизированный gRPC-клиент |
+| `IN_SYNC` | applied совпадает с desired |
+| `DRIFTED` | другие серверы, больше трёх, некорректная строка `nameserver` или незавершённое применение |
+| `UNKNOWN` | файла нет, он не читается или desired ещё не задан |
+| `UNMANAGED` | `resolv.conf` — симлинк: файлом владеет другая подсистема |
 
-## Запись (`AddServers` / `RemoveServers`)
+## Компоненты
+
+| Пакет | Ответственность |
+|---|---|
+| `cmd/dnsmgrd/internal/cli` | cobra: флаги, сигналы, коды выхода (2 — ошибка использования, 1 — остальное), логгер |
+| `cmd/dnsmgrd/internal/config` | встроенный `default_config.yaml` + файл пользователя, слитые как YAML-карты; короткие значения enum; protovalidate |
+| `cmd/dnsmgrd/internal/app` | единственное место сборки зависимостей: `flock`, порядок старта, `Run` через `errgroup`, остановка |
+| `cmd/dnsmgrd/internal/grpc` | слушатели unix/TCP, interceptors (recover → log → protovalidate), reflection, корректная остановка |
+| `internal/handlers/dns` | `DnsReadService`, `DnsWriteService`: запрос → сервис → ответ; преобразование в proto |
+| `internal/handlers/errmap` | единственный маппинг доменных ошибок в gRPC-код и `ErrorInfo.reason` |
+| `internal/handlers/health` | health чтения и записи по отдельности |
+| `internal/dns` | домен: состояние, правила адресов, статус, протокол записи, учёт внешних изменений, bootstrap. Зависит только от своих интерфейсов `Store` и `ResolvFile` |
+| `internal/storage` | две копии состояния, checksum, `generation`, восстановление, компенсирующая запись |
+| `internal/resolvfile` | реализует `dns.ResolvFile`: чтение с отпечатком, запись по `apply_mode`, отказ писать в симлинк |
+| `internal/resolvconf` | разбор и сборка `resolv.conf` без потери байтов |
+| `internal/fsutil/atomicwrite` | атомарная замена файла и запись на месте |
+| `internal/watcher` | fsnotify на каталог `resolv.conf`, debounce, периодический rescan |
+| `internal/reconciler` | реакция на сигналы watcher'а: `report` или `enforce` с backoff, повтор неудачного применения, проверка backup, write health |
+| `internal/logattr` | ключи атрибутов логов, общие для нескольких пакетов |
+| `client/` | `dnsctl`: cobra-CLI и типизированный gRPC-клиент `dnsclient` |
+
+Правила границ проверяет depguard: домен не знает про gRPC и файлы, proto-типы не выходят за `internal/handlers`, `cmd/dnsmgrd` и `client/internal/dnsclient`.
+
+## Старт
+
+1. `flock` на `<state_dir>/dnsmgrd.lock`: второй экземпляр не стартует.
+2. Загрузка состояния: валидная копия с наибольшим `generation`, вторая выравнивается.
+3. Удаление `*.tmp`, оставшихся рядом с `resolv.conf` после сбоя.
+4. Bootstrap, если включён и desired ещё не задан: серверы из файла становятся `generation = 1`, сам файл не переписывается.
+5. Первое чтение файла (`Observe`) до приёма запросов. Иначе первая запись приняла бы ещё не учтённое внешнее изменение за исходное состояние.
+6. Слушатели, watcher, reconciler. Reconciler сразу проверяет backup и решает, нужно ли один раз применить desired: файл разошёлся с desired, а содержимое не наше, то есть применение прервал сбой.
+
+Любая ошибка на шагах 1–6 закрывает уже открытое: сокет удаляется, блокировка снимается.
+
+## Поток чтения (`ListServers`)
+
+Без мьютекса записи: копия desired и флагов берётся под мьютексом, затем файл читается заново. Ответ — desired, applied, статус с причиной, `generation`, время последнего внешнего изменения и время наблюдения. Файл, который пишут прямо сейчас, может дать промежуточный статус, но внешним изменением он не считается: это решает только watcher после debounce.
+
+## Поток записи (`AddServers` / `RemoveServers`)
 
 Всё под одним мьютексом сервиса:
 
 1. Проверки без I/O: защёлка `STATE_CORRUPTED`, адреса, дубликаты, `max_servers`.
-2. Чтение файла: симлинк → `RESOLV_CONF_UNMANAGED`; несохранённое внешнее изменение фиксируется до нашей записи.
-3. Persist: primary, затем backup. Если backup упал — компенсирующая запись (прежние серверы, `generation + 2`). С этого шага протокол доводится до конца, даже если клиент отключился.
-4. Apply в `resolv.conf`: меняется только блок `nameserver`, права и владелец сохраняются.
+2. Чтение файла. Симлинк → `RESOLV_CONF_UNMANAGED`, ничего не меняется. Внешнее изменение, ещё не дошедшее через debounce, учитывается до нашей записи.
+3. Persist: primary, затем backup. Если backup не записался — компенсирующая запись прежнего списка (`generation + 2`) и `BACKUP_UNAVAILABLE`. С этого шага протокол доводится до конца, даже если клиент отключился.
+4. Повторное чтение и apply: меняется только блок `nameserver`, права и владелец сохраняются.
 5. Ответ — итоговое состояние, как у `ListServers`.
 
-Клиент получает OK только когда изменение лежит на обоих дисках. Ошибка apply после persist — `APPLY_FAILED` с номером `generation`: изменение сохранено, reconciler доведёт его.
+Клиент получает OK, только когда изменение лежит на обоих дисках. Ошибка apply после persist — `APPLY_FAILED` с номером `generation`: изменение сохранено, reconciler повторит применение.
+
+Запись файла (`apply_mode`):
+- `rename`: temp в том же каталоге → fsync → rename → fsync каталога;
+- `inplace`: truncate + write на месте;
+- `auto`: rename, а при `EBUSY`/`EXDEV`/`EROFS` (bind mount, каталог только для чтения) — на месте.
 
 ## Внешние изменения
 
-Watcher смотрит каталог `resolv.conf` (DHCP-клиент может заменить файл через rename, и watch на самом файле потерялся бы), ждёт `debounce` после последнего события и сигналит reconciler'у. Reconciler просит сервис прочитать файл: изменение считается внешним, если его отпечаток не совпадает ни с нашей последней записью, ни с последним учтённым содержимым. Дальше — политика `drift_policy`.
+- Watcher смотрит **каталог** `resolv.conf`: DHCP-клиент часто заменяет файл через rename, и watch на самом файле потерялся бы. Сигнал уходит после `debounce` тишины, плюс полный rescan раз в `rescan_interval` на случай потерянных событий.
+- Изменение внешнее, если отпечаток содержимого не совпадает ни с нашей последней записью, ни с последним учтённым содержимым. Поэтому повторная запись того же старого содержимого после нашего применения тоже замечается.
+- `report`: изменение записывается в лог и в `last_external_change_at`, файл не трогается.
+- `enforce`: desired возвращается с backoff 1 с → ×2 → 5 мин. Backoff сбрасывается после 5 минут без внешних изменений. Пустой desired поверх файла с серверами автоматически не применяется никогда.
+- Собственное незавершённое применение (`APPLY_FAILED`) повторяется при любой политике.
 
-## Хранение на диске
+## Хранение и восстановление
 
-`<state_dir>/state.json` и `<backup.dir>/dnsmgr/state.json` — JSON с `schema_version`, `generation`, `node_id`, `servers` и checksum. На старте побеждает валидная копия с наибольшим `generation`, вторая выравнивается, повреждённая сохраняется как `state.json.corrupt-<ts>`. Если копию нельзя прочитать или она от более новой версии, старт отклоняется: начать с пустого списка значило бы затереть её следующей записью.
+`<state_dir>/state.json` и `<backup.dir>/dnsmgr/state.json` — JSON с `schema_version`, `generation`, `node_id`, `updated_at`, `servers` и checksum. Запись — через `atomicwrite`.
+
+| Ситуация на старте | Что происходит |
+|---|---|
+| обе копии валидны | побеждает больший `generation`, вторая выравнивается |
+| одна копия битая | восстановление из другой, битая сохраняется как `state.json.corrupt-<ts>` |
+| одинаковый `generation`, разное содержимое | остаётся primary, конфликт в логе |
+| копия не читается или от новой версии схемы | старт отклоняется: пустой старт затёр бы её следующей записью |
+| копий нет | первый старт, `generation = 0` (или bootstrap) |
+
+Отстающий backup выравнивается периодической проверкой; пока обязательный backup недоступен, запись отклоняется.
+
+## Задел под кластер
+
+Сейчас узел один. Для кластера из двух контроллеров уже есть:
+- `generation` — монотонный номер версии desired, по нему выбирается победившая копия;
+- `node_id` в каждой копии: видно, какой узел записал состояние;
+- домен зависит от интерфейса `dns.Store`, который можно обернуть реплицирующим слоем;
+- ответ — одно сообщение `DnsState`, в него можно добавлять поля без поломки клиентов.
+
+TLS для TCP-слушателя появится вместе с кластером.

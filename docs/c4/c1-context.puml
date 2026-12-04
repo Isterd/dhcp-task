@@ -1,0 +1,21 @@
+@startuml c1-context
+!include <C4/C4_Context>
+title C1 — контекст dnsmgr
+
+Person(operator, "Оператор СХД", "Управляет DNS-серверами контроллера")
+System(dnsctl, "dnsctl", "CLI: list / add / remove")
+System(dnsmgrd, "dnsmgrd", "Хранит desired, применяет его к resolv.conf, следит за внешними изменениями")
+System_Ext(dhcp, "DHCP-клиент", "dhclient / NetworkManager / dhcpcd; может переписать resolv.conf в любой момент")
+System_Ext(monitoring, "Мониторинг", "grpc.health.v1, journald")
+SystemDb_Ext(resolv, "/etc/resolv.conf", "applied: что реально видит резолвер")
+SystemDb_Ext(sysdisk, "Системный диск", "primary: <state_dir>/state.json")
+SystemDb_Ext(backupdisk, "Резервный диск", "backup: <backup.dir>/dnsmgr/state.json")
+
+Rel(operator, dnsctl, "запускает")
+Rel(dnsctl, dnsmgrd, "gRPC", "unix socket, по желанию TCP")
+Rel(monitoring, dnsmgrd, "health, логи")
+Rel(dnsmgrd, sysdisk, "пишет и читает состояние")
+Rel(dnsmgrd, backupdisk, "пишет и читает состояние")
+Rel(dnsmgrd, resolv, "читает на каждый list, применяет desired, следит за каталогом")
+Rel(dhcp, resolv, "переписывает")
+@enduml

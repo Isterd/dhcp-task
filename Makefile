@@ -98,9 +98,9 @@ check-fast: lint test #@makehelp Lint and test (used by the Claude Code Stop hoo
 check: gogen-check lint test build #@makehelp Run everything before a commit
 
 .PHONY: diagrams
-diagrams: #@makehelp Render docs/specs/*/diagrams/*.puml to SVG (needs plantuml; not part of check)
+diagrams: #@makehelp Render docs/c4 and spec diagrams to SVG (needs plantuml; not part of check)
 	@command -v plantuml >/dev/null 2>&1 || { echo "plantuml is required but not installed"; exit 1; }
-	plantuml -tsvg docs/specs/*/diagrams/*.puml
+	plantuml -tsvg docs/c4/*.puml docs/specs/*/diagrams/*.puml
 
 .PHONY: run-local
 run-local: build #@makehelp Run dnsmgrd with configs/local.yaml (everything under ./.local/)

@@ -1,0 +1,40 @@
+@startuml c3-component
+!include <C4/C4_Component>
+title C3 — компоненты dnsmgrd
+
+Container(dnsctl, "dnsctl", "client/")
+
+Container_Boundary(srv, "dnsmgrd") {
+  Component(cli, "cli / config", "cmd/dnsmgrd/internal/{cli,config}", "флаги, сигналы, коды выхода; встроенные дефолты + YAML, enum'ы, protovalidate; логгер")
+  Component(app, "app", "cmd/dnsmgrd/internal/app", "flock, сборка зависимостей, порядок старта, жизненный цикл (errgroup)")
+  Component(grpcsrv, "grpc", "cmd/dnsmgrd/internal/grpc", "слушатели unix/TCP, interceptors: recover, log, protovalidate; reflection")
+  Component(handlers, "handlers", "internal/handlers/{dns,errmap,health}", "DnsReadService, DnsWriteService; единый маппинг ошибок в ErrorInfo; health чтения и записи")
+  Component(service, "dns.Service", "internal/dns", "desired, протокол записи, статус, отпечатки внешних изменений, Bootstrap; один мьютекс")
+  Component(store, "storage", "internal/storage", "primary + backup, checksum, generation, восстановление, компенсация")
+  Component(resolvfile, "resolvfile", "internal/resolvfile", "реализует dns.ResolvFile: чтение, отпечаток, apply_mode, отказ писать в симлинк")
+  Component(resolvconf, "resolvconf", "internal/resolvconf", "разбор и сборка без потерь")
+  Component(atomic, "atomicwrite", "internal/fsutil/atomicwrite", "temp + fsync + rename + fsync каталога; запись на месте")
+  Component(watcher, "watcher", "internal/watcher", "fsnotify на каталог, debounce, rescan")
+  Component(reconciler, "reconciler", "internal/reconciler", "report | enforce, backoff, повтор apply, проверка backup, write health")
+}
+
+ContainerDb_Ext(disks, "state.json ×2", "системный и резервный диск")
+ContainerDb_Ext(resolv, "/etc/resolv.conf")
+
+Rel(cli, app, "New / Run")
+Rel(app, grpcsrv, "New / Run")
+Rel(dnsctl, grpcsrv, "gRPC")
+Rel(grpcsrv, handlers, "вызывает")
+Rel(handlers, service, "List / Add / Remove")
+Rel(service, store, "Save / HealBackup")
+Rel(service, resolvfile, "Read / Apply")
+Rel(resolvfile, resolvconf, "Parse / Render")
+Rel(resolvfile, atomic, "Replace / WriteInPlace")
+Rel(store, atomic, "Replace")
+Rel(store, disks, "")
+Rel(atomic, resolv, "")
+Rel(watcher, resolv, "inotify на каталог")
+Rel(watcher, reconciler, "сигнал, chan ёмкостью 1")
+Rel(reconciler, service, "Observe / Reapply / CheckWrites")
+Rel(reconciler, handlers, "SetWriteServing")
+@enduml

@@ -1,0 +1,25 @@
+@startuml c2-container
+!include <C4/C4_Container>
+title C2 — контейнеры
+
+Person(operator, "Оператор СХД")
+
+System_Boundary(sys, "dnsmgr") {
+  Container(dnsctl, "dnsctl", "Go, cobra; client/", "Вывод table/json, коды выхода, сообщения по ErrorReason")
+  Container(dnsmgrd, "dnsmgrd", "Go, gRPC; cmd/dnsmgrd + internal/", "DnsReadService, DnsWriteService, health; хранение, применение, наблюдение за файлом")
+}
+
+ContainerDb_Ext(primary, "state.json (primary)", "системный диск")
+ContainerDb_Ext(backup, "state.json (backup)", "резервный диск")
+ContainerDb_Ext(resolv, "/etc/resolv.conf")
+System_Ext(dhcp, "DHCP-клиент")
+System_Ext(systemd, "systemd", "юнит, хардинг, журнал")
+
+Rel(operator, dnsctl, "запускает")
+Rel(dnsctl, dnsmgrd, "gRPC", "/run/dnsmgr/grpc.sock")
+Rel(systemd, dnsmgrd, "запускает, SIGTERM")
+Rel(dnsmgrd, primary, "atomic write")
+Rel(dnsmgrd, backup, "atomic write")
+Rel(dnsmgrd, resolv, "читает, пишет блок nameserver, inotify на каталог")
+Rel(dhcp, resolv, "переписывает")
+@enduml
