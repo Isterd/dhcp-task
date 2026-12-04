@@ -20,10 +20,16 @@ const (
 	defaultTimeout = 5 * time.Second
 )
 
-// Dial connects to target ("unix:///path" or "host:port").
-type Dial func(target string) (*grpc.ClientConn, error)
+type Conn interface {
+	grpc.ClientConnInterface
+	Close() error
+}
 
-func GRPCDial(target string) (*grpc.ClientConn, error) {
+// Dial connects to target ("unix:///path" or "host:port").
+type Dial func(target string) (Conn, error)
+
+//nolint:ireturn // Dial returns Conn so that tests can plug in an in-memory conn
+func GRPCDial(target string) (Conn, error) {
 	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", target, err)

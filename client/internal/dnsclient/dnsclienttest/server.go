@@ -2,24 +2,20 @@ package dnsclienttest
 
 import (
 	"context"
-	"net"
+	"errors"
 	"strconv"
 	"sync"
-	"testing"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/yadro/dnsmgr/client/internal/dnsclient"
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 )
-
-const bufSize = 1 << 20
 
 type Failure struct {
 	Code       codes.Code
@@ -29,7 +25,7 @@ type Failure struct {
 	Generation uint64
 }
 
-// Server is an in-process dnsmgrd stand-in over bufconn.
+// Server is an in-process dnsmgrd stand-in.
 type Server struct {
 	dnsmgrv1.UnimplementedDnsReadServiceServer
 	dnsmgrv1.UnimplementedDnsWriteServiceServer
@@ -40,36 +36,68 @@ type Server struct {
 	got     []string
 }
 
-func Start(t *testing.T, s *Server) *grpc.ClientConn {
-	t.Helper()
+var errNoStreams = errors.New("dnsclienttest: streams are not supported")
 
-	srv := grpc.NewServer()
-	dnsmgrv1.RegisterDnsReadServiceServer(srv, s)
-	dnsmgrv1.RegisterDnsWriteServiceServer(srv, s)
+// Conn hands calls straight to the stand-in, with no transport: the client
+// sees the same responses and status errors as over gRPC.
+type Conn struct {
+	s *Server
+}
 
-	lis := bufconn.Listen(bufSize)
-	go func() { _ = srv.Serve(lis) }()
+func (s *Server) Conn() *Conn { return &Conn{s: s} }
 
-	t.Cleanup(srv.Stop)
-
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(
-			ctx context.Context,
-			_ string,
-		) (net.Conn, error) {
-			return lis.DialContext(ctx)
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+func (c *Conn) Invoke(ctx context.Context, method string, args, reply any, _ ...grpc.CallOption) error {
+	var (
+		resp proto.Message
+		err  error
 	)
-	if err != nil {
-		t.Fatal(err)
+
+	switch method {
+	case dnsmgrv1.DnsReadService_ListServers_FullMethodName:
+		resp, err = handle(ctx, args, c.s.ListServers)
+	case dnsmgrv1.DnsWriteService_AddServers_FullMethodName:
+		resp, err = handle(ctx, args, c.s.AddServers)
+	case dnsmgrv1.DnsWriteService_RemoveServers_FullMethodName:
+		resp, err = handle(ctx, args, c.s.RemoveServers)
+	default:
+		return status.Errorf(codes.Unimplemented, "method %s", method)
 	}
 
-	t.Cleanup(func() { _ = conn.Close() })
+	if err != nil {
+		return err
+	}
 
-	return conn
+	out, ok := reply.(proto.Message)
+	if !ok {
+		return status.Errorf(codes.Internal, "reply %T is not a proto message", reply)
+	}
+
+	proto.Merge(out, resp)
+
+	return nil
 }
+
+func handle[Req, Resp proto.Message](
+	ctx context.Context,
+	args any,
+	fn func(context.Context, Req) (Resp, error),
+) (Resp, error) {
+	req, ok := args.(Req)
+	if !ok {
+		var zero Resp
+
+		return zero, status.Errorf(codes.Internal, "request %T", args)
+	}
+
+	return fn(ctx, req)
+}
+
+//nolint:ireturn // grpc.ClientConnInterface fixes the signature
+func (*Conn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return nil, errNoStreams
+}
+
+func (*Conn) Close() error { return nil }
 
 // Set makes the server answer with st, or fail with f if it is not nil.
 func (s *Server) Set(st dnsclient.State, f *Failure) {

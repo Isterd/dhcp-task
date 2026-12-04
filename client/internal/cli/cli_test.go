@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 
 	"github.com/yadro/dnsmgr/client/internal/cli"
@@ -29,11 +28,8 @@ const (
 
 var observed = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 
-func dialTo(t *testing.T, s *dnsclienttest.Server) cli.Dial {
-	t.Helper()
-	conn := dnsclienttest.Start(t, s)
-
-	return func(string) (*grpc.ClientConn, error) { return conn, nil }
+func dialTo(s *dnsclienttest.Server) cli.Dial {
+	return func(string) (cli.Conn, error) { return s.Conn(), nil }
 }
 
 func run(t *testing.T, s *dnsclienttest.Server, args ...string) (int, string, string) {
@@ -41,7 +37,7 @@ func run(t *testing.T, s *dnsclienttest.Server, args ...string) (int, string, st
 
 	var out, errOut strings.Builder
 
-	code := cli.Run(args, &out, &errOut, dialTo(t, s))
+	code := cli.Run(args, &out, &errOut, dialTo(s))
 
 	return code, out.String(), errOut.String()
 }
