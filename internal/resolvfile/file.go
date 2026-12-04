@@ -9,10 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 	"sync"
 	"syscall"
 
+	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
+	"github.com/yadro/dnsmgr/internal/resolvconf"
 )
 
 type Mode string
@@ -29,12 +32,6 @@ const (
 	newFilePerm = 0o644
 )
 
-// Fingerprint is "sha256:<hex>" of the content, or Absent.
-type Fingerprint string
-
-// Absent is the fingerprint of a missing file.
-const Absent Fingerprint = "absent"
-
 var (
 	ErrSymlink     = errors.New("resolv.conf is a symlink")
 	ErrNotRegular  = errors.New("resolv.conf is not a regular file")
@@ -42,26 +39,16 @@ var (
 	ErrUnknownMode = errors.New("unknown apply mode")
 )
 
-func Of(content []byte) Fingerprint {
+func Of(content []byte) dns.Fingerprint {
 	sum := sha256.Sum256(content)
 
-	return Fingerprint("sha256:" + hex.EncodeToString(sum[:]))
+	return dns.Fingerprint("sha256:" + hex.EncodeToString(sum[:]))
 }
 
 type FS interface {
 	atomicwrite.FS
 	OpenRead(name string, flag int) (fs.File, error)
 	Readlink(name string) (string, error)
-}
-
-type Snapshot struct {
-	// Exists is false for no file or a dangling symlink.
-	Exists      bool
-	Content     []byte
-	Fingerprint Fingerprint
-	// Content of a symlink is read through it.
-	Symlink bool
-	Target  string
 }
 
 // File is safe for concurrent use; callers serialize Apply themselves.
@@ -84,28 +71,99 @@ func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 	return &File{path: path, mode: mode, fsys: fsys, w: atomicwrite.New(fsys), log: log}, nil
 }
 
+var _ dns.ResolvFile = (*File)(nil)
+
 func (f *File) Path() string { return f.path }
 
 // Read keeps Symlink and Target in the snapshot it returns with an error,
 // so an unreadable link target is still reported as someone else's file.
-// Read opens with O_NONBLOCK, and O_NOFOLLOW unless Lstat saw a symlink, and
+// The content of a symlink is read through it; Exists is false for no file
+// or a dangling symlink.
+func (f *File) Read(ctx context.Context) (dns.FileSnapshot, error) {
+	snap, err := f.read(ctx)
+	if err != nil {
+		return dns.FileSnapshot{
+			Symlink: snap.Symlink,
+			Target:  snap.Target,
+		}, fmt.Errorf("read resolv.conf: %w", err)
+	}
+
+	if !snap.Exists {
+		return snap, nil
+	}
+
+	parsed, err := resolvconf.Parse(snap.Content)
+	if err != nil {
+		return dns.FileSnapshot{}, fmt.Errorf("parse resolv.conf: %w", err)
+	}
+
+	snap.Nameservers = parsed.Nameservers()
+
+	for _, m := range parsed.Malformed() {
+		snap.Malformed = append(
+			snap.Malformed,
+			fmt.Sprintf("line %d nameserver %q: %s", m.Line, m.Value, m.Reason),
+		)
+	}
+
+	return snap, nil
+}
+
+// Apply writes base with its nameservers replaced by servers; the rest of
+// the file stays byte for byte. A symlink seen before writing is
+// dns.ErrResolvConfUnmanaged; one that appears after the check fails as
+// ErrNotRegular or ELOOP, an ordinary apply failure. A write whose dir
+// fsync failed counts as done.
+func (f *File) Apply(
+	ctx context.Context,
+	base dns.FileSnapshot,
+	servers []netip.Addr,
+) (dns.Fingerprint, error) {
+	parsed, err := resolvconf.Parse(base.Content)
+	if err != nil {
+		return "", fmt.Errorf("parse resolv.conf: %w", err)
+	}
+
+	fp, err := f.apply(ctx, parsed.WithNameservers(servers).Render())
+	if errors.Is(err, ErrSymlink) {
+		return "", fmt.Errorf("%w: %w", dns.ErrResolvConfUnmanaged, err)
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("apply resolv.conf: %w", err)
+	}
+
+	return fp, nil
+}
+
+// RemoveStale deletes temp files a crash left next to the file.
+func (f *File) RemoveStale() ([]string, error) {
+	removed, err := f.w.RemoveStale(f.path)
+	if err != nil {
+		return removed, fmt.Errorf("clean temp files next to %s: %w", f.path, err)
+	}
+
+	return removed, nil
+}
+
+// read opens with O_NONBLOCK, and O_NOFOLLOW unless Lstat saw a symlink, and
 // checks the type on the descriptor: it runs under the service lock, so a
 // swapped-in FIFO must not block it.
-func (f *File) Read(ctx context.Context) (Snapshot, error) {
+func (f *File) read(ctx context.Context) (dns.FileSnapshot, error) {
 	if err := ctx.Err(); err != nil {
-		return Snapshot{}, fmt.Errorf("read %s: %w", f.path, err)
+		return dns.FileSnapshot{}, fmt.Errorf("read %s: %w", f.path, err)
 	}
 
 	info, err := f.fsys.Lstat(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Snapshot{Fingerprint: Absent}, nil
+		return dns.FileSnapshot{Fingerprint: dns.Absent}, nil
 	}
 
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("stat %s: %w", f.path, err)
+		return dns.FileSnapshot{}, fmt.Errorf("stat %s: %w", f.path, err)
 	}
 
-	var snap Snapshot
+	var snap dns.FileSnapshot
 
 	flags := syscall.O_NONBLOCK | syscall.O_NOFOLLOW
 
@@ -121,7 +179,7 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	r, err := f.fsys.OpenRead(f.path, flags)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		snap.Fingerprint = Absent
+		snap.Fingerprint = dns.Absent
 
 		return snap, nil
 	case err != nil:
@@ -143,10 +201,7 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	return snap, nil
 }
 
-// Apply refuses a symlink (ErrSymlink). One that appears after the check fails
-// as ErrNotRegular or ELOOP, an ordinary apply failure. A write whose dir
-// fsync failed counts as done.
-func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
+func (f *File) apply(ctx context.Context, content []byte) (dns.Fingerprint, error) {
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("apply %s: %w", f.path, err)
 	}
@@ -166,6 +221,7 @@ func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
 			"path", f.path,
 			"err", err,
 		)
+
 		err = nil
 	}
 
@@ -174,16 +230,6 @@ func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
 	}
 
 	return Of(content), nil
-}
-
-// RemoveStale deletes temp files a crash left next to the file.
-func (f *File) RemoveStale() ([]string, error) {
-	removed, err := f.w.RemoveStale(f.path)
-	if err != nil {
-		return removed, fmt.Errorf("clean temp files next to %s: %w", f.path, err)
-	}
-
-	return removed, nil
 }
 
 func readRegular(r fs.File, path string) ([]byte, error) {
@@ -232,14 +278,7 @@ func (f *File) write(content []byte) error {
 
 // EROFS: docker --read-only leaves the bind-mounted file writable.
 func bindMounted(err error) bool {
-	return errors.Is(
-		err,
-		syscall.EBUSY,
-	) || errors.Is(
-		err,
-		syscall.EXDEV,
-	) || errors.Is(
-		err,
-		syscall.EROFS,
-	)
+	return errors.Is(err, syscall.EBUSY) ||
+		errors.Is(err, syscall.EXDEV) ||
+		errors.Is(err, syscall.EROFS)
 }

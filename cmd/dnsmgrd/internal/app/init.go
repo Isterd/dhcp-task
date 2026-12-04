@@ -12,7 +12,6 @@ import (
 
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
 	"github.com/yadro/dnsmgr/internal/dns"
-	"github.com/yadro/dnsmgr/internal/dnsfile"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 	"github.com/yadro/dnsmgr/internal/reconciler"
 	"github.com/yadro/dnsmgr/internal/resolvfile"
@@ -82,7 +81,7 @@ func initStore(
 }
 
 // Temp files a crash left next to resolv.conf are swept at startup.
-func initResolvFile(cfg *configv1.Config, log *slog.Logger) (dnsfile.File, error) {
+func initResolvFile(cfg *configv1.Config, log *slog.Logger) (*resolvfile.File, error) {
 	rf, err := resolvfile.New(
 		cfg.GetResolvConfPath(),
 		resolvfile.Mode(cfg.GetApplyMode()),
@@ -90,7 +89,7 @@ func initResolvFile(cfg *configv1.Config, log *slog.Logger) (dnsfile.File, error
 		log,
 	)
 	if err != nil {
-		return dnsfile.File{}, fmt.Errorf("resolv.conf: %w", err)
+		return nil, fmt.Errorf("resolv.conf: %w", err)
 	}
 
 	removed, err := rf.RemoveStale()
@@ -100,7 +99,7 @@ func initResolvFile(cfg *configv1.Config, log *slog.Logger) (dnsfile.File, error
 		log.Info("removed temp files left by a crash", "files", removed)
 	}
 
-	return dnsfile.New(rf), nil
+	return rf, nil
 }
 
 func initService(
@@ -108,7 +107,7 @@ func initService(
 	cfg *configv1.Config,
 	state dns.State,
 	store *storage.Store,
-	file dnsfile.File,
+	file *resolvfile.File,
 	log *slog.Logger,
 ) *dns.Service {
 	svc := dns.New(

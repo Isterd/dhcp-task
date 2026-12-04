@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,8 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite/atomicwritetest"
+	"github.com/yadro/dnsmgr/internal/resolvconf"
 	"github.com/yadro/dnsmgr/internal/resolvfile"
 )
 
@@ -122,15 +125,17 @@ func TestRead(t *testing.T) {
 
 	const content = "nameserver 10.0.0.1\n"
 
+	servers := []netip.Addr{netip.MustParseAddr("10.0.0.1")}
+
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, e *env)
-		want  resolvfile.Snapshot
+		want  dns.FileSnapshot
 	}{
 		{
 			name:  "absent",
 			setup: func(*testing.T, *env) {},
-			want:  resolvfile.Snapshot{Fingerprint: resolvfile.Absent},
+			want:  dns.FileSnapshot{Fingerprint: dns.Absent},
 		},
 		{
 			name: "regular",
@@ -138,7 +143,12 @@ func TestRead(t *testing.T) {
 				t.Helper()
 				e.write(t, content, 0o644)
 			},
-			want: resolvfile.Snapshot{Exists: true, Content: []byte(content), Fingerprint: resolvfile.Of([]byte(content))},
+			want: dns.FileSnapshot{
+				Exists:      true,
+				Content:     []byte(content),
+				Fingerprint: resolvfile.Of([]byte(content)),
+				Nameservers: servers,
+			},
 		},
 		{
 			name: "empty",
@@ -146,7 +156,7 @@ func TestRead(t *testing.T) {
 				t.Helper()
 				e.write(t, "", 0o644)
 			},
-			want: resolvfile.Snapshot{Exists: true, Content: []byte{}, Fingerprint: resolvfile.Of(nil)},
+			want: dns.FileSnapshot{Exists: true, Content: []byte{}, Fingerprint: resolvfile.Of(nil)},
 		},
 		{
 			name: "symlink",
@@ -157,9 +167,13 @@ func TestRead(t *testing.T) {
 				require.NoError(t, os.WriteFile(target, []byte(content), 0o600))
 				require.NoError(t, os.Symlink("stub-resolv.conf", e.path))
 			},
-			want: resolvfile.Snapshot{
-				Exists: true, Content: []byte(content), Fingerprint: resolvfile.Of([]byte(content)),
-				Symlink: true, Target: "stub-resolv.conf",
+			want: dns.FileSnapshot{
+				Exists:      true,
+				Content:     []byte(content),
+				Fingerprint: resolvfile.Of([]byte(content)),
+				Nameservers: servers,
+				Symlink:     true,
+				Target:      "stub-resolv.conf",
 			},
 		},
 		{
@@ -168,8 +182,8 @@ func TestRead(t *testing.T) {
 				t.Helper()
 				require.NoError(t, os.Symlink("/nonexistent/stub-resolv.conf", e.path))
 			},
-			want: resolvfile.Snapshot{
-				Fingerprint: resolvfile.Absent, Symlink: true, Target: "/nonexistent/stub-resolv.conf",
+			want: dns.FileSnapshot{
+				Fingerprint: dns.Absent, Symlink: true, Target: "/nonexistent/stub-resolv.conf",
 			},
 		},
 	}
@@ -301,7 +315,7 @@ func TestApply_modes(t *testing.T) {
 
 			const content = "search example.com\nnameserver 10.0.0.2\n"
 
-			fp, err := e.file(t, tt.mode).Apply(t.Context(), []byte(content))
+			fp, err := apply(t, e.file(t, tt.mode), content)
 
 			require.NoError(t, err)
 			assert.Equal(t, resolvfile.Of([]byte(content)), fp)
@@ -319,10 +333,7 @@ func TestApply_modes(t *testing.T) {
 		e.write(t, "nameserver 10.0.0.1\n", 0o644)
 		e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(syscall.EBUSY))
 
-		_, err := e.file(t, resolvfile.ModeRename).Apply(
-			t.Context(),
-			[]byte("nameserver 10.0.0.2\n"),
-		)
+		_, err := apply(t, e.file(t, resolvfile.ModeRename), "nameserver 10.0.0.2\n")
 
 		require.ErrorIs(t, err, syscall.EBUSY)
 		assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
@@ -368,7 +379,7 @@ func TestApply_renameFallback(t *testing.T) {
 
 			for _, ns := range []string{"10.0.0.2", "10.0.0.3", "10.0.0.4"} {
 				content := "nameserver " + ns + "\n"
-				_, err := f.Apply(t.Context(), []byte(content))
+				_, err := apply(t, f, content)
 				require.NoError(t, err)
 				assert.Equal(t, content, e.read(t))
 			}
@@ -395,7 +406,7 @@ func TestApply_notDurableEROFS(t *testing.T) {
 	e.write(t, "nameserver 10.0.0.1\n", 0o644)
 	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.dir, 1, syscall.EROFS)
 
-	_, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+	_, err := apply(t, e.file(t, resolvfile.ModeAuto), "nameserver 10.0.0.2\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, "nameserver 10.0.0.2\n", e.read(t))
@@ -438,10 +449,7 @@ func TestApply_noFallback(t *testing.T) {
 			e.write(t, "nameserver 10.0.0.1\n", 0o644)
 			e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(errno))
 
-			_, err := e.file(t, resolvfile.ModeAuto).Apply(
-				t.Context(),
-				[]byte("nameserver 10.0.0.2\n"),
-			)
+			_, err := apply(t, e.file(t, resolvfile.ModeAuto), "nameserver 10.0.0.2\n")
 
 			require.ErrorIs(t, err, errno)
 			assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
@@ -466,10 +474,7 @@ func TestApply_fallbackFails(t *testing.T) {
 			e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(syscall.EBUSY)).
 				FailPath(op, e.path, 1, syscall.EIO)
 
-			fp, err := e.file(t, resolvfile.ModeAuto).Apply(
-				t.Context(),
-				[]byte("nameserver 10.0.0.2\n"),
-			)
+			fp, err := apply(t, e.file(t, resolvfile.ModeAuto), "nameserver 10.0.0.2\n")
 
 			require.ErrorIs(t, err, syscall.EIO)
 			assert.Empty(t, fp)
@@ -494,7 +499,7 @@ func TestApply_preservesMode(t *testing.T) {
 			st, ok := before.Sys().(*syscall.Stat_t)
 			require.True(t, ok)
 
-			_, err = e.file(t, mode).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+			_, err = apply(t, e.file(t, mode), "nameserver 10.0.0.2\n")
 
 			require.NoError(t, err)
 			after, err := os.Stat(e.path)
@@ -513,7 +518,7 @@ func TestApply_preservesMode(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 
-			_, err := e.file(t, mode).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+			_, err := apply(t, e.file(t, mode), "nameserver 10.0.0.2\n")
 
 			require.NoError(t, err)
 			info, err := os.Stat(e.path)
@@ -535,7 +540,7 @@ func TestApply_symlink(t *testing.T) {
 			require.NoError(t, os.WriteFile(target, []byte("nameserver 127.0.0.53\n"), 0o600))
 			require.NoError(t, os.Symlink(target, e.path))
 
-			_, err := e.file(t, mode).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+			_, err := apply(t, e.file(t, mode), "nameserver 10.0.0.2\n")
 
 			require.ErrorIs(t, err, resolvfile.ErrSymlink)
 			b, err := os.ReadFile(target)
@@ -575,7 +580,7 @@ func TestApply_inplaceNoFollow(t *testing.T) {
 				e.fsys.FailPath(atomicwritetest.OpLstat, e.path, n, fs.ErrNotExist)
 			}
 
-			_, err := e.file(t, tt.mode).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+			_, err := apply(t, e.file(t, tt.mode), "nameserver 10.0.0.2\n")
 
 			require.ErrorIs(t, err, tt.want)
 			b, err := os.ReadFile(target)
@@ -600,7 +605,7 @@ func TestApply_noTmpLeft(t *testing.T) {
 		e.write(t, "nameserver 10.0.0.1\n", 0o644)
 		e.fsys.FailPath(atomicwritetest.OpSync, e.dir, 1, errInjected)
 
-		_, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+		_, err := apply(t, e.file(t, resolvfile.ModeAuto), "nameserver 10.0.0.2\n")
 
 		require.ErrorIs(t, err, errInjected)
 		assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
@@ -629,7 +634,7 @@ func TestApply_notDurable(t *testing.T) {
 	e.write(t, "nameserver 10.0.0.1\n", 0o644)
 	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.dir, 1, errInjected)
 
-	fp, err := e.file(t, resolvfile.ModeRename).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+	fp, err := apply(t, e.file(t, resolvfile.ModeRename), "nameserver 10.0.0.2\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, resolvfile.Of([]byte("nameserver 10.0.0.2\n")), fp)
@@ -642,8 +647,65 @@ func TestApply_canceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := e.file(t, resolvfile.ModeAuto).Apply(ctx, []byte("x"))
+	_, err := e.file(t, resolvfile.ModeAuto).Apply(ctx, dns.FileSnapshot{Content: []byte("x")}, nil)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NoFileExists(t, e.path)
+}
+
+// apply writes content through Apply: its nameservers go back over the
+// content itself, which leaves it byte for byte when they are contiguous.
+func apply(t *testing.T, f *resolvfile.File, content string) (dns.Fingerprint, error) {
+	t.Helper()
+
+	parsed, err := resolvconf.Parse([]byte(content))
+	require.NoError(t, err)
+
+	return f.Apply( //nolint:wrapcheck // tests match the error itself
+		t.Context(),
+		dns.FileSnapshot{Content: []byte(content)},
+		parsed.Nameservers(),
+	)
+}
+
+// REQ-2, REQ-8: Read parses the nameservers and reports the lines
+// resolvers ignore.
+func TestRead_parsed(t *testing.T) {
+	t.Parallel()
+
+	const content = "nameserver 10.0.0.1\nnameserver foo\n"
+
+	e := newEnv(t)
+	e.write(t, content, 0o644)
+
+	snap, err := e.file(t, resolvfile.ModeAuto).Read(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Addr{netip.MustParseAddr("10.0.0.1")}, snap.Nameservers)
+	assert.Equal(t, []string{`line 2 nameserver "foo": not an IP address`}, snap.Malformed)
+	assert.Equal(t, resolvfile.Of([]byte(content)), snap.Fingerprint)
+}
+
+// REQ-7, REQ-9: Apply replaces only the nameserver block; a symlink is
+// reported as unmanaged.
+func TestApply_nameserverBlock(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	e.write(t, "search a\nnameserver 10.0.0.1\n", 0o644)
+	f := e.file(t, resolvfile.ModeAuto)
+
+	snap, err := f.Read(t.Context())
+	require.NoError(t, err)
+
+	_, err = f.Apply(t.Context(), snap, []netip.Addr{netip.MustParseAddr("10.0.0.2")})
+	require.NoError(t, err)
+	assert.Equal(t, "search a\nnameserver 10.0.0.2\n", e.read(t))
+
+	require.NoError(t, os.Remove(e.path))
+	require.NoError(t, os.Symlink(filepath.Join(e.dir, "stub"), e.path))
+
+	_, err = f.Apply(t.Context(), dns.FileSnapshot{}, nil)
+	require.ErrorIs(t, err, dns.ErrResolvConfUnmanaged)
+	require.ErrorIs(t, err, resolvfile.ErrSymlink)
 }

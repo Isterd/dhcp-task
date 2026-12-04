@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yadro/dnsmgr/internal/dns"
-	"github.com/yadro/dnsmgr/internal/dnsfile"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 	"github.com/yadro/dnsmgr/internal/resolvfile"
 	"github.com/yadro/dnsmgr/internal/watcher/watchertest"
@@ -106,7 +105,7 @@ func (r *recFile) Apply(
 	ctx context.Context,
 	base dns.FileSnapshot,
 	servers []netip.Addr,
-) (string, error) {
+) (dns.Fingerprint, error) {
 	r.calls.add("apply")
 
 	if r.beforeApply != nil {
@@ -151,7 +150,7 @@ func newEnv(t *testing.T, content string) *env {
 	return &env{
 		dir: dir, path: path, calls: c,
 		store: &fakeStore{calls: c},
-		file:  &recFile{inner: dnsfile.New(rf), calls: c},
+		file:  &recFile{inner: rf, calls: c},
 		cfg:   dns.Config{MaxServers: 3, BackupRequired: true},
 	}
 }

@@ -45,8 +45,8 @@ type Service struct {
 	mu           sync.Mutex
 	state        State
 	observed     bool
-	ourHash      string
-	seenHash     string
+	ourHash      Fingerprint
+	seenHash     Fingerprint
 	seenServers  []netip.Addr
 	lastExternal time.Time
 	applyPending bool

@@ -14,9 +14,9 @@
 ```
 dnsctl (client/) ──gRPC──► internal/handlers/dns ──► internal/dns.Service
                                                          │        │
-                                       internal/storage ◄┘        └► internal/dnsfile
+                                       internal/storage ◄┘        └► internal/resolvfile
                                        (primary + backup)               │
-                                                          internal/resolvfile + internal/resolvconf
+                                                                internal/resolvconf
 internal/watcher ──сигнал──► internal/reconciler ──► dns.Service (Observe / Reapply / CheckWrites)
 ```
 
@@ -26,8 +26,7 @@ internal/watcher ──сигнал──► internal/reconciler ──► dns.S
 | `internal/storage` | две копии состояния (системный и резервный диск), checksum, `generation`, восстановление на старте, компенсирующая запись |
 | `internal/fsutil/atomicwrite` | атомарная замена файла (temp + fsync + rename + fsync каталога) и запись на месте для bind mount |
 | `internal/resolvconf` | разбор и сборка `resolv.conf` без потери байтов, правила glibc |
-| `internal/resolvfile` | чтение, отпечаток и запись `resolv.conf` по `apply_mode`; симлинк не пишется |
-| `internal/dnsfile` | адаптер `resolvfile` + `resolvconf` к интерфейсу домена |
+| `internal/resolvfile` | реализует порт домена `dns.ResolvFile`: чтение и разбор через `resolvconf`, отпечаток, запись `resolv.conf` по `apply_mode`; симлинк не пишется |
 | `internal/watcher` | fsnotify на каталог файла, debounce, периодический rescan |
 | `internal/reconciler` | реакция на изменения: `report` / `enforce` с backoff, повтор неудачного apply, write health |
 | `internal/handlers/dns` | gRPC-хендлеры: по файлу на сервис (`read.go`, `write.go`), преобразование в proto (`convert.go`) |

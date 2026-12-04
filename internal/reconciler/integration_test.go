@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yadro/dnsmgr/internal/dns"
-	"github.com/yadro/dnsmgr/internal/dnsfile"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 	"github.com/yadro/dnsmgr/internal/reconciler"
 	"github.com/yadro/dnsmgr/internal/resolvfile"
@@ -68,7 +67,7 @@ func stack(t *testing.T, policy reconciler.Policy) (*dns.Service, string) {
 		dns.Config{MaxServers: 3, BackupRequired: true},
 		state,
 		store,
-		dnsfile.New(rf),
+		rf,
 		time.Now,
 		log,
 	)
