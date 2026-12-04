@@ -1,13 +1,13 @@
 package cli
 
 import (
+	"io"
 	"log/slog"
-	"os"
 
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
 )
 
-func newLogger(cfg *configv1.Log) *slog.Logger {
+func newLogger(cfg *configv1.Log, w io.Writer) *slog.Logger {
 	var level slog.Level
 
 	// Validated in config.Load.
@@ -16,8 +16,8 @@ func newLogger(cfg *configv1.Log) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: level}
 
 	if cfg.GetFormat() == "json" {
-		return slog.New(slog.NewJSONHandler(os.Stderr, opts))
+		return slog.New(slog.NewJSONHandler(w, opts))
 	}
 
-	return slog.New(slog.NewTextHandler(os.Stderr, opts))
+	return slog.New(slog.NewTextHandler(w, opts))
 }

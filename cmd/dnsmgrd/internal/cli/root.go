@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -29,6 +30,15 @@ func (e *usageError) Error() string { return e.err.Error() }
 
 func (e *usageError) Unwrap() error { return e.err }
 
+// loggedError has already gone to the configured logger.
+type loggedError struct {
+	err error
+}
+
+func (e *loggedError) Error() string { return e.err.Error() }
+
+func (e *loggedError) Unwrap() error { return e.err }
+
 func NewRootCmd() *cobra.Command {
 	var configPath string
 
@@ -45,7 +55,7 @@ func NewRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return run(cmd.Context(), configPath)
+			return run(cmd.Context(), configPath, cmd.ErrOrStderr())
 		},
 	}
 
@@ -68,7 +78,17 @@ func ExitCode(err error) int {
 	return ExitFailure
 }
 
-func run(ctx context.Context, configPath string) error {
+// Report prints an error that the logger has not printed yet: errors
+// before the config is loaded have no logger to go to.
+func Report(w io.Writer, err error) {
+	if _, ok := errors.AsType[*loggedError](err); ok {
+		return
+	}
+
+	_, _ = fmt.Fprintln(w, "dnsmgrd:", err)
+}
+
+func run(ctx context.Context, configPath string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -77,15 +97,19 @@ func run(ctx context.Context, configPath string) error {
 		return err //nolint:wrapcheck // Load names the action and the path
 	}
 
-	log := newLogger(cfg.GetLog())
+	log := newLogger(cfg.GetLog(), stderr)
 
 	a, err := app.New(ctx, cfg, log)
 	if err != nil {
-		return fmt.Errorf("init app: %w", err)
+		log.Error("cannot start", "err", err)
+
+		return &loggedError{err: fmt.Errorf("init app: %w", err)}
 	}
 
 	if err := a.Run(ctx); err != nil {
-		return fmt.Errorf("run app: %w", err)
+		log.Error("stopped with an error", "err", err)
+
+		return &loggedError{err: fmt.Errorf("run app: %w", err)}
 	}
 
 	return nil
