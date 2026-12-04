@@ -114,30 +114,3 @@ enum SyncStatus {
   // (systemd-resolved, resolvconf, NetworkManager); сервис в него не пишет.
   SYNC_STATUS_UNMANAGED = 4;
 }
-
-// Причина ошибки. Передаётся в google.rpc.ErrorInfo.reason
-// (ErrorInfo.domain = "dnsmgr.yadro.com"). Значения без префикса
-// ERROR_REASON_, потому что ErrorInfo.reason по AIP-193 — это
-// UPPER_SNAKE_CASE-идентификатор, стабильный и понятный без enum.
-enum ErrorReason {
-  // Не задана.
-  ERROR_REASON_UNSPECIFIED = 0;
-  // Адрес уже есть в desired или повторён в запросе.
-  SERVER_ALREADY_EXISTS = 1;
-  // Адреса нет в desired.
-  SERVER_NOT_FOUND = 2;
-  // Итоговый список длиннее max_servers.
-  TOO_MANY_SERVERS = 3;
-  // Резервная копия недоступна; запись отклонена или откатана
-  // компенсирующей записью.
-  BACKUP_UNAVAILABLE = 4;
-  // resolv.conf — симлинк, им управляет другая подсистема.
-  RESOLV_CONF_UNMANAGED = 5;
-  // Состояние сохранено, но применить его к resolv.conf не удалось;
-  // сервис повторит попытку. ErrorInfo.metadata["generation"] —
-  // номер сохранённой версии.
-  APPLY_FAILED = 6;
-  // Копии состояния разошлись и не удалось их выровнять;
-  // запись заблокирована до перезапуска сервиса.
-  STATE_CORRUPTED = 7;
-}

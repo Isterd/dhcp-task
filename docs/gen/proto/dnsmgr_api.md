@@ -13,11 +13,13 @@
     - [RemoveServersRequest](#dnsmgr-v1-RemoveServersRequest)
     - [RemoveServersResponse](#dnsmgr-v1-RemoveServersResponse)
   
-    - [ErrorReason](#dnsmgr-v1-ErrorReason)
     - [SyncStatus](#dnsmgr-v1-SyncStatus)
   
     - [DnsReadService](#dnsmgr-v1-DnsReadService)
     - [DnsWriteService](#dnsmgr-v1-DnsWriteService)
+  
+- [dnsmgr/v1/error_reason.proto](#dnsmgr_v1_error_reason-proto)
+    - [ErrorReason](#dnsmgr-v1-ErrorReason)
   
 - [Scalar Value Types](#scalar-value-types)
 
@@ -154,27 +156,6 @@ DNS-сервер (строка nameserver в resolv.conf).
  
 
 
-<a name="dnsmgr-v1-ErrorReason"></a>
-
-### ErrorReason
-Причина ошибки. Передаётся в google.rpc.ErrorInfo.reason
-(ErrorInfo.domain = &#34;dnsmgr.yadro.com&#34;). Значения без префикса
-ERROR_REASON_, потому что ErrorInfo.reason по AIP-193 — это
-UPPER_SNAKE_CASE-идентификатор, стабильный и понятный без enum.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| ERROR_REASON_UNSPECIFIED | 0 | Не задана. |
-| SERVER_ALREADY_EXISTS | 1 | Адрес уже есть в desired или повторён в запросе. |
-| SERVER_NOT_FOUND | 2 | Адреса нет в desired. |
-| TOO_MANY_SERVERS | 3 | Итоговый список длиннее max_servers. |
-| BACKUP_UNAVAILABLE | 4 | Резервная копия недоступна; запись отклонена или откатана компенсирующей записью. |
-| RESOLV_CONF_UNMANAGED | 5 | resolv.conf — симлинк, им управляет другая подсистема. |
-| APPLY_FAILED | 6 | Состояние сохранено, но применить его к resolv.conf не удалось; сервис повторит попытку. ErrorInfo.metadata[&#34;generation&#34;] — номер сохранённой версии. |
-| STATE_CORRUPTED | 7 | Копии состояния разошлись и не удалось их выровнять; запись заблокирована до перезапуска сервиса. |
-
-
-
 <a name="dnsmgr-v1-SyncStatus"></a>
 
 ### SyncStatus
@@ -216,6 +197,43 @@ UPPER_SNAKE_CASE-идентификатор, стабильный и понят�
 | ----------- | ------------ | ------------- | ------------|
 | AddServers | [AddServersRequest](#dnsmgr-v1-AddServersRequest) | [AddServersResponse](#dnsmgr-v1-AddServersResponse) | Добавляет серверы в конец desired в порядке запроса. Ошибки: SERVER_ALREADY_EXISTS, TOO_MANY_SERVERS, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED. |
 | RemoveServers | [RemoveServersRequest](#dnsmgr-v1-RemoveServersRequest) | [RemoveServersResponse](#dnsmgr-v1-RemoveServersResponse) | Удаляет серверы из desired. Ошибки: SERVER_NOT_FOUND, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED. |
+
+ 
+
+
+
+<a name="dnsmgr_v1_error_reason-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## dnsmgr/v1/error_reason.proto
+
+
+ 
+
+
+<a name="dnsmgr-v1-ErrorReason"></a>
+
+### ErrorReason
+Причина ошибки. Передаётся в google.rpc.ErrorInfo.reason
+(ErrorInfo.domain = &#34;dnsmgr.yadro.com&#34;). Значения без префикса
+ERROR_REASON_, потому что ErrorInfo.reason по AIP-193 — это
+UPPER_SNAKE_CASE-идентификатор, стабильный и понятный без enum.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| ERROR_REASON_UNSPECIFIED | 0 | Не задана. |
+| SERVER_ALREADY_EXISTS | 1 | Адрес уже есть в desired или повторён в запросе. |
+| SERVER_NOT_FOUND | 2 | Адреса нет в desired. |
+| TOO_MANY_SERVERS | 3 | Итоговый список длиннее max_servers. |
+| BACKUP_UNAVAILABLE | 4 | Резервная копия недоступна; запись отклонена или откатана компенсирующей записью. |
+| RESOLV_CONF_UNMANAGED | 5 | resolv.conf — симлинк, им управляет другая подсистема. |
+| APPLY_FAILED | 6 | Состояние сохранено, но применить его к resolv.conf не удалось; сервис повторит попытку. ErrorInfo.metadata[&#34;generation&#34;] — номер сохранённой версии. |
+| STATE_CORRUPTED | 7 | Копии состояния разошлись и не удалось их выровнять; запись заблокирована до перезапуска сервиса. |
+
+
+ 
+
+ 
 
  
 

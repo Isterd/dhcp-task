@@ -87,86 +87,6 @@ func (SyncStatus) EnumDescriptor() ([]byte, []int) {
 	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{0}
 }
 
-// Причина ошибки. Передаётся в google.rpc.ErrorInfo.reason
-// (ErrorInfo.domain = "dnsmgr.yadro.com"). Значения без префикса
-// ERROR_REASON_, потому что ErrorInfo.reason по AIP-193 — это
-// UPPER_SNAKE_CASE-идентификатор, стабильный и понятный без enum.
-type ErrorReason int32
-
-const (
-	// Не задана.
-	ErrorReason_ERROR_REASON_UNSPECIFIED ErrorReason = 0
-	// Адрес уже есть в desired или повторён в запросе.
-	ErrorReason_SERVER_ALREADY_EXISTS ErrorReason = 1
-	// Адреса нет в desired.
-	ErrorReason_SERVER_NOT_FOUND ErrorReason = 2
-	// Итоговый список длиннее max_servers.
-	ErrorReason_TOO_MANY_SERVERS ErrorReason = 3
-	// Резервная копия недоступна; запись отклонена или откатана
-	// компенсирующей записью.
-	ErrorReason_BACKUP_UNAVAILABLE ErrorReason = 4
-	// resolv.conf — симлинк, им управляет другая подсистема.
-	ErrorReason_RESOLV_CONF_UNMANAGED ErrorReason = 5
-	// Состояние сохранено, но применить его к resolv.conf не удалось;
-	// сервис повторит попытку. ErrorInfo.metadata["generation"] —
-	// номер сохранённой версии.
-	ErrorReason_APPLY_FAILED ErrorReason = 6
-	// Копии состояния разошлись и не удалось их выровнять;
-	// запись заблокирована до перезапуска сервиса.
-	ErrorReason_STATE_CORRUPTED ErrorReason = 7
-)
-
-// Enum value maps for ErrorReason.
-var (
-	ErrorReason_name = map[int32]string{
-		0: "ERROR_REASON_UNSPECIFIED",
-		1: "SERVER_ALREADY_EXISTS",
-		2: "SERVER_NOT_FOUND",
-		3: "TOO_MANY_SERVERS",
-		4: "BACKUP_UNAVAILABLE",
-		5: "RESOLV_CONF_UNMANAGED",
-		6: "APPLY_FAILED",
-		7: "STATE_CORRUPTED",
-	}
-	ErrorReason_value = map[string]int32{
-		"ERROR_REASON_UNSPECIFIED": 0,
-		"SERVER_ALREADY_EXISTS":    1,
-		"SERVER_NOT_FOUND":         2,
-		"TOO_MANY_SERVERS":         3,
-		"BACKUP_UNAVAILABLE":       4,
-		"RESOLV_CONF_UNMANAGED":    5,
-		"APPLY_FAILED":             6,
-		"STATE_CORRUPTED":          7,
-	}
-)
-
-func (x ErrorReason) Enum() *ErrorReason {
-	p := new(ErrorReason)
-	*p = x
-	return p
-}
-
-func (x ErrorReason) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ErrorReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_dnsmgr_v1_dns_proto_enumTypes[1].Descriptor()
-}
-
-func (ErrorReason) Type() protoreflect.EnumType {
-	return &file_dnsmgr_v1_dns_proto_enumTypes[1]
-}
-
-func (x ErrorReason) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ErrorReason.Descriptor instead.
-func (ErrorReason) EnumDescriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{1}
-}
-
 // Запрос списка серверов.
 type ListServersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -622,16 +542,7 @@ const file_dnsmgr_v1_dns_proto_rawDesc = "" +
 	"\x13SYNC_STATUS_IN_SYNC\x10\x01\x12\x17\n" +
 	"\x13SYNC_STATUS_DRIFTED\x10\x02\x12\x17\n" +
 	"\x13SYNC_STATUS_UNKNOWN\x10\x03\x12\x19\n" +
-	"\x15SYNC_STATUS_UNMANAGED\x10\x04*\xcc\x01\n" +
-	"\vErrorReason\x12\x1c\n" +
-	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
-	"\x15SERVER_ALREADY_EXISTS\x10\x01\x12\x14\n" +
-	"\x10SERVER_NOT_FOUND\x10\x02\x12\x14\n" +
-	"\x10TOO_MANY_SERVERS\x10\x03\x12\x16\n" +
-	"\x12BACKUP_UNAVAILABLE\x10\x04\x12\x19\n" +
-	"\x15RESOLV_CONF_UNMANAGED\x10\x05\x12\x10\n" +
-	"\fAPPLY_FAILED\x10\x06\x12\x13\n" +
-	"\x0fSTATE_CORRUPTED\x10\a2^\n" +
+	"\x15SYNC_STATUS_UNMANAGED\x10\x042^\n" +
 	"\x0eDnsReadService\x12L\n" +
 	"\vListServers\x12\x1d.dnsmgr.v1.ListServersRequest\x1a\x1e.dnsmgr.v1.ListServersResponse2\xb0\x01\n" +
 	"\x0fDnsWriteService\x12I\n" +
@@ -653,38 +564,37 @@ func file_dnsmgr_v1_dns_proto_rawDescGZIP() []byte {
 	return file_dnsmgr_v1_dns_proto_rawDescData
 }
 
-var file_dnsmgr_v1_dns_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_dnsmgr_v1_dns_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_dnsmgr_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_dnsmgr_v1_dns_proto_goTypes = []any{
 	(SyncStatus)(0),               // 0: dnsmgr.v1.SyncStatus
-	(ErrorReason)(0),              // 1: dnsmgr.v1.ErrorReason
-	(*ListServersRequest)(nil),    // 2: dnsmgr.v1.ListServersRequest
-	(*ListServersResponse)(nil),   // 3: dnsmgr.v1.ListServersResponse
-	(*AddServersRequest)(nil),     // 4: dnsmgr.v1.AddServersRequest
-	(*AddServersResponse)(nil),    // 5: dnsmgr.v1.AddServersResponse
-	(*RemoveServersRequest)(nil),  // 6: dnsmgr.v1.RemoveServersRequest
-	(*RemoveServersResponse)(nil), // 7: dnsmgr.v1.RemoveServersResponse
-	(*DnsState)(nil),              // 8: dnsmgr.v1.DnsState
-	(*DnsServer)(nil),             // 9: dnsmgr.v1.DnsServer
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*ListServersRequest)(nil),    // 1: dnsmgr.v1.ListServersRequest
+	(*ListServersResponse)(nil),   // 2: dnsmgr.v1.ListServersResponse
+	(*AddServersRequest)(nil),     // 3: dnsmgr.v1.AddServersRequest
+	(*AddServersResponse)(nil),    // 4: dnsmgr.v1.AddServersResponse
+	(*RemoveServersRequest)(nil),  // 5: dnsmgr.v1.RemoveServersRequest
+	(*RemoveServersResponse)(nil), // 6: dnsmgr.v1.RemoveServersResponse
+	(*DnsState)(nil),              // 7: dnsmgr.v1.DnsState
+	(*DnsServer)(nil),             // 8: dnsmgr.v1.DnsServer
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_dnsmgr_v1_dns_proto_depIdxs = []int32{
-	8,  // 0: dnsmgr.v1.ListServersResponse.state:type_name -> dnsmgr.v1.DnsState
-	9,  // 1: dnsmgr.v1.AddServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
-	8,  // 2: dnsmgr.v1.AddServersResponse.state:type_name -> dnsmgr.v1.DnsState
-	9,  // 3: dnsmgr.v1.RemoveServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
-	8,  // 4: dnsmgr.v1.RemoveServersResponse.state:type_name -> dnsmgr.v1.DnsState
-	9,  // 5: dnsmgr.v1.DnsState.desired:type_name -> dnsmgr.v1.DnsServer
-	9,  // 6: dnsmgr.v1.DnsState.applied:type_name -> dnsmgr.v1.DnsServer
+	7,  // 0: dnsmgr.v1.ListServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	8,  // 1: dnsmgr.v1.AddServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
+	7,  // 2: dnsmgr.v1.AddServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	8,  // 3: dnsmgr.v1.RemoveServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
+	7,  // 4: dnsmgr.v1.RemoveServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	8,  // 5: dnsmgr.v1.DnsState.desired:type_name -> dnsmgr.v1.DnsServer
+	8,  // 6: dnsmgr.v1.DnsState.applied:type_name -> dnsmgr.v1.DnsServer
 	0,  // 7: dnsmgr.v1.DnsState.status:type_name -> dnsmgr.v1.SyncStatus
-	10, // 8: dnsmgr.v1.DnsState.last_external_change_at:type_name -> google.protobuf.Timestamp
-	10, // 9: dnsmgr.v1.DnsState.observed_at:type_name -> google.protobuf.Timestamp
-	2,  // 10: dnsmgr.v1.DnsReadService.ListServers:input_type -> dnsmgr.v1.ListServersRequest
-	4,  // 11: dnsmgr.v1.DnsWriteService.AddServers:input_type -> dnsmgr.v1.AddServersRequest
-	6,  // 12: dnsmgr.v1.DnsWriteService.RemoveServers:input_type -> dnsmgr.v1.RemoveServersRequest
-	3,  // 13: dnsmgr.v1.DnsReadService.ListServers:output_type -> dnsmgr.v1.ListServersResponse
-	5,  // 14: dnsmgr.v1.DnsWriteService.AddServers:output_type -> dnsmgr.v1.AddServersResponse
-	7,  // 15: dnsmgr.v1.DnsWriteService.RemoveServers:output_type -> dnsmgr.v1.RemoveServersResponse
+	9,  // 8: dnsmgr.v1.DnsState.last_external_change_at:type_name -> google.protobuf.Timestamp
+	9,  // 9: dnsmgr.v1.DnsState.observed_at:type_name -> google.protobuf.Timestamp
+	1,  // 10: dnsmgr.v1.DnsReadService.ListServers:input_type -> dnsmgr.v1.ListServersRequest
+	3,  // 11: dnsmgr.v1.DnsWriteService.AddServers:input_type -> dnsmgr.v1.AddServersRequest
+	5,  // 12: dnsmgr.v1.DnsWriteService.RemoveServers:input_type -> dnsmgr.v1.RemoveServersRequest
+	2,  // 13: dnsmgr.v1.DnsReadService.ListServers:output_type -> dnsmgr.v1.ListServersResponse
+	4,  // 14: dnsmgr.v1.DnsWriteService.AddServers:output_type -> dnsmgr.v1.AddServersResponse
+	6,  // 15: dnsmgr.v1.DnsWriteService.RemoveServers:output_type -> dnsmgr.v1.RemoveServersResponse
 	13, // [13:16] is the sub-list for method output_type
 	10, // [10:13] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
@@ -702,7 +612,7 @@ func file_dnsmgr_v1_dns_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dnsmgr_v1_dns_proto_rawDesc), len(file_dnsmgr_v1_dns_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      1,
 			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   2,
