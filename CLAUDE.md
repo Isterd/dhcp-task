@@ -38,6 +38,7 @@ internal/resolvfile/    resolv.conf I/O, implements dns.ResolvFile: read + parse
 internal/storage/       state store: primary + backup, checksum, generation, recovery
 internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+ watchertest helper)
 internal/reconciler/    external-change detection, drift policy report|enforce, backoff
+internal/logattr/       shared log attribute keys
 internal/handlers/      dns/ (dns.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/
 configs/ systemd/ docs/
 ```

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 var errSourceClosed = errors.New("event source closed")
@@ -103,7 +105,7 @@ func (l *loop) run(ctx context.Context) error {
 				return fmt.Errorf("watch %s: %w", l.w.dir, errSourceClosed)
 			}
 
-			l.w.log.Warn("file system watch error, rescanning", "dir", l.w.dir, "err", err)
+			l.w.log.Warn("file system watch error, rescanning", "dir", l.w.dir, logattr.Err, err)
 			l.w.signal()
 		case <-debounce.C:
 			l.w.signal()
@@ -135,10 +137,10 @@ func (l *loop) install() {
 			l.w.log.Warn(
 				"lost the directory watch, will retry on rescan",
 				"dir", l.w.dir,
-				"err", err,
+				logattr.Err, err,
 			)
 		} else {
-			l.w.log.Warn("cannot watch directory, will retry on rescan", "dir", l.w.dir, "err", err)
+			l.w.log.Warn("cannot watch directory, will retry on rescan", "dir", l.w.dir, logattr.Err, err)
 		}
 
 		l.watching = false

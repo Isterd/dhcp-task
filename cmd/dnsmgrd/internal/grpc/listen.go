@@ -50,7 +50,7 @@ func listen(
 
 		listeners = append(listeners, tcp)
 
-		log.Warn("TCP listener has no TLS and no authentication", "addr", tcp.Addr())
+		log.Warn("tcp listener without tls or authentication", "addr", tcp.Addr())
 	}
 
 	return listeners, nil

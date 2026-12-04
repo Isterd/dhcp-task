@@ -14,6 +14,7 @@ import (
 
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 	"github.com/yadro/dnsmgr/internal/dns"
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 const errorDomain = "dnsmgr.yadro.com"
@@ -85,9 +86,9 @@ func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 			ctx,
 			level,
 			"request failed",
-			"method", method,
-			"reason", reason.String(),
-			"err", err,
+			logattr.Method, method,
+			logattr.Reason, reason.String(),
+			logattr.Err, err,
 		)
 
 		info := &errdetails.ErrorInfo{Reason: reason.String(), Domain: errorDomain}
@@ -102,7 +103,7 @@ func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 		return status.FromContextError(err).Err()
 	}
 
-	log.ErrorContext(ctx, "request failed", "method", method, "err", err)
+	log.ErrorContext(ctx, "request failed", logattr.Method, method, logattr.Err, err)
 
 	return status.Error(codes.Internal, "internal error")
 }

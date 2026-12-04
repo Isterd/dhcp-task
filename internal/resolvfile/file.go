@@ -15,6 +15,7 @@ import (
 
 	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
+	"github.com/yadro/dnsmgr/internal/logattr"
 	"github.com/yadro/dnsmgr/internal/resolvconf"
 )
 
@@ -218,9 +219,9 @@ func (f *File) apply(ctx context.Context, content []byte) (dns.Fingerprint, erro
 	err = f.write(content)
 	if errors.Is(err, atomicwrite.ErrNotDurable) {
 		f.log.Warn(
-			"resolv.conf written but its directory entry was not synced",
-			"path", f.path,
-			"err", err,
+			"resolv.conf directory not synced after write",
+			logattr.Path, f.path,
+			logattr.Err, err,
 		)
 
 		err = nil
@@ -268,9 +269,10 @@ func (f *File) write(content []byte) error {
 
 	f.warnOnce.Do(func() {
 		f.log.Warn(
-			"cannot replace resolv.conf, falling back to in-place writes (bind mount or read-only directory?)",
-			"path", f.path,
-			"err", err,
+			"cannot replace resolv.conf, writing in place",
+			logattr.Path, f.path,
+			"hint", "bind mount or read-only directory",
+			logattr.Err, err,
 		)
 	})
 

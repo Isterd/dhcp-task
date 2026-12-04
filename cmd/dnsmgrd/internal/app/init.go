@@ -13,6 +13,7 @@ import (
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
 	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
+	"github.com/yadro/dnsmgr/internal/logattr"
 	"github.com/yadro/dnsmgr/internal/reconciler"
 	"github.com/yadro/dnsmgr/internal/resolvfile"
 	"github.com/yadro/dnsmgr/internal/storage"
@@ -94,9 +95,9 @@ func initResolvFile(cfg *configv1.Config, log *slog.Logger) (*resolvfile.File, e
 
 	removed, err := rf.RemoveStale()
 	if err != nil {
-		log.Warn("cannot clean temp files next to resolv.conf", "err", err)
+		log.Warn("cannot clean temp files next to resolv.conf", logattr.Err, err)
 	} else if len(removed) > 0 {
-		log.Info("removed temp files left by a crash", "files", removed)
+		log.Info("removed temp files left by a crash", logattr.Files, removed)
 	}
 
 	return rf, nil

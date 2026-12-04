@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/yadro/dnsmgr/internal/handlers/errmap"
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 func recoverInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
@@ -29,7 +30,7 @@ func recoverInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
 				log.ErrorContext(
 					ctx,
 					"panic in handler",
-					"method", info.FullMethod,
+					logattr.Method, info.FullMethod,
 					"panic", r,
 					"stack", string(debug.Stack()),
 				)
@@ -56,7 +57,7 @@ func logInterceptor(now func() time.Time, log *slog.Logger) grpc.UnaryServerInte
 		log.DebugContext(
 			ctx,
 			"rpc",
-			"method", info.FullMethod,
+			logattr.Method, info.FullMethod,
 			"code", status.Code(err).String(),
 			"took", now().Sub(start),
 		)
@@ -92,7 +93,7 @@ func validateInterceptor(v protovalidate.Validator, log *slog.Logger) grpc.Unary
 		}
 
 		if err != nil {
-			log.ErrorContext(ctx, "validate request", "method", info.FullMethod, "err", err)
+			log.ErrorContext(ctx, "validate request", logattr.Method, info.FullMethod, logattr.Err, err)
 
 			return nil, status.Error(codes.Internal, "validate request")
 		}

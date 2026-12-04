@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yadro/dnsmgr/internal/dns"
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 const (
@@ -164,7 +165,7 @@ type loop struct {
 func (l *loop) observe(ctx context.Context) {
 	obs, err := l.r.svc.Observe(ctx)
 	if err != nil {
-		l.r.log.Warn("cannot observe resolv.conf", "err", err)
+		l.r.log.Warn("cannot observe resolv.conf", logattr.Err, err)
 
 		return
 	}
@@ -176,9 +177,9 @@ func (l *loop) observe(ctx context.Context) {
 		if obs.Desired.Generation > 0 && drifted(obs) && !obs.OwnContent {
 			l.r.log.Warn(
 				"resolv.conf differs from desired at startup, applying once",
-				"status", obs.Status,
-				"reason", obs.Reason,
-				"generation", obs.Desired.Generation,
+				logattr.Status, obs.Status,
+				logattr.Reason, obs.Reason,
+				logattr.Generation, obs.Desired.Generation,
 			)
 			l.reapply(ctx)
 
@@ -232,8 +233,8 @@ func (l *loop) decide(obs dns.Observation) {
 	case drifted(obs) && obs.ExternalChange:
 		l.r.log.Info(
 			"resolv.conf drifted from desired, reporting only",
-			"status", obs.Status,
-			"reason", obs.Reason,
+			logattr.Status, obs.Status,
+			logattr.Reason, obs.Reason,
 			"policy", l.r.cfg.Policy,
 		)
 	}
@@ -256,7 +257,7 @@ func (l *loop) schedule(b *backoff, applyErr error) {
 	case b == &l.applyRetry:
 		attrs := []any{"attempt", b.count, "next_in", d}
 		if applyErr != nil {
-			attrs = append(attrs, "err", applyErr)
+			attrs = append(attrs, logattr.Err, applyErr)
 		}
 
 		l.r.log.Warn("applying desired to resolv.conf failed, retrying", attrs...)
@@ -278,7 +279,7 @@ func (l *loop) checkWrites(ctx context.Context) {
 		if serving {
 			l.r.log.Info("writes accepted")
 		} else {
-			l.r.log.Warn("writes not accepted", "err", err)
+			l.r.log.Warn("writes not accepted", logattr.Err, err)
 		}
 	}
 

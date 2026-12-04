@@ -15,6 +15,7 @@ import (
 
 	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 const (
@@ -96,7 +97,7 @@ func (s *Store) Load(ctx context.Context) (dns.State, error) {
 	}
 
 	if err := s.ensureStateDir(); err != nil {
-		s.log.Warn("cannot create state dir", "path", s.cfg.StateDir, "err", err)
+		s.log.Warn("cannot create state dir", logattr.Path, s.cfg.StateDir, logattr.Err, err)
 	}
 
 	backupWritable := s.BackupAvailable(ctx) == nil
@@ -168,8 +169,8 @@ func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (
 	if skip != nil {
 		s.log.Warn(
 			"backup unavailable, state written to primary only",
-			"generation", next.Generation,
-			"err", skip,
+			logattr.Generation, next.Generation,
+			logattr.Err, skip,
 		)
 
 		return next, nil
@@ -215,8 +216,8 @@ func (s *Store) HealBackup(ctx context.Context, cur dns.State) error {
 
 	s.log.Info(
 		"backup copy healed",
-		"path", s.BackupPath(),
-		"generation", cur.Generation,
+		logattr.Path, s.BackupPath(),
+		logattr.Generation, cur.Generation,
 		"was", c.describe(),
 	)
 
@@ -291,9 +292,9 @@ func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
 		)
 	case c.valid && c.state.Generation == cur.Generation && !sameState(c.state, cur):
 		s.log.Error(
-			"state copy has the loaded generation but different content",
-			"path", path,
-			"generation", cur.Generation,
+			"state copy conflicts with the loaded state",
+			logattr.Path, path,
+			logattr.Generation, cur.Generation,
 			"copy", c.state.Servers,
 			"loaded", cur.Servers,
 		)
@@ -316,7 +317,7 @@ func (s *Store) compensate(cur, rejected dns.State, cause error) (dns.State, err
 			"compensating write failed, state copies diverged",
 			"rejected_generation", rejected.Generation,
 			"cause", cause,
-			"err", err,
+			logattr.Err, err,
 		)
 
 		return dns.State{}, fmt.Errorf(
@@ -330,8 +331,8 @@ func (s *Store) compensate(cur, rejected dns.State, cause error) (dns.State, err
 	s.log.Warn(
 		"write failed, change rolled back",
 		"rejected_generation", rejected.Generation,
-		"generation", back.Generation,
-		"err", cause,
+		logattr.Generation, back.Generation,
+		logattr.Err, cause,
 	)
 
 	return back, cause
@@ -357,9 +358,9 @@ func (s *Store) heal(c copyResult, chosen dns.State, writable bool) {
 	if err := s.writeCopy(c.path, chosen); err != nil {
 		s.log.Warn(
 			"cannot heal state copy",
-			"path", c.path,
-			"generation", chosen.Generation,
-			"err", err,
+			logattr.Path, c.path,
+			logattr.Generation, chosen.Generation,
+			logattr.Err, err,
 		)
 
 		return
@@ -367,8 +368,8 @@ func (s *Store) heal(c copyResult, chosen dns.State, writable bool) {
 
 	s.log.Info(
 		"state copy healed",
-		"path", c.path,
-		"generation", chosen.Generation,
+		logattr.Path, c.path,
+		logattr.Generation, chosen.Generation,
 		"was", c.describe(),
 	)
 }
@@ -541,9 +542,9 @@ func (s *Store) removeStale(path string) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		s.log.Warn("cannot remove stale temp files", "path", path, "err", err)
+		s.log.Warn("cannot remove stale temp files", logattr.Path, path, logattr.Err, err)
 	case len(removed) > 0:
-		s.log.Info("removed stale temp files", "files", removed)
+		s.log.Info("removed stale temp files", logattr.Files, removed)
 	}
 }
 
@@ -564,17 +565,17 @@ func (s *Store) setAside(c copyResult) {
 		}
 
 		if err := s.fsys.Rename(c.path, dst); err != nil {
-			s.log.Warn("cannot set aside state copy", "path", c.path, "err", err)
+			s.log.Warn("cannot set aside state copy", logattr.Path, c.path, logattr.Err, err)
 
 			return
 		}
 
-		s.log.Warn("state copy set aside", "path", c.path, "moved_to", dst, "reason", c.err)
+		s.log.Warn("state copy set aside", logattr.Path, c.path, "moved_to", dst, logattr.Reason, c.err)
 
 		return
 	}
 
-	s.log.Warn("cannot set aside state copy", "path", c.path, "err", errNoFreeName)
+	s.log.Warn("cannot set aside state copy", logattr.Path, c.path, logattr.Err, errNoFreeName)
 }
 
 func refuseLoad(primary, backup copyResult) error {
@@ -599,8 +600,8 @@ func pick(primary, backup copyResult, log *slog.Logger) (dns.State, bool, bool) 
 			backup.state,
 		) {
 			log.Error(
-				"state copies have the same generation but different content, keeping primary",
-				"generation", primary.state.Generation,
+				"state copies conflict, keeping primary",
+				logattr.Generation, primary.state.Generation,
 				"primary", primary.state.Servers,
 				"backup", backup.state.Servers,
 			)

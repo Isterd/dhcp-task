@@ -13,6 +13,7 @@ import (
 
 	"github.com/yadro/dnsmgr/cmd/dnsmgrd/internal/app"
 	"github.com/yadro/dnsmgr/cmd/dnsmgrd/internal/config"
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 const (
@@ -101,13 +102,13 @@ func run(ctx context.Context, configPath string, stderr io.Writer) error {
 
 	a, err := app.New(ctx, cfg, log)
 	if err != nil {
-		log.Error("cannot start", "err", err)
+		log.Error("cannot start", logattr.Err, err)
 
 		return &loggedError{err: fmt.Errorf("init app: %w", err)}
 	}
 
 	if err := a.Run(ctx); err != nil {
-		log.Error("stopped with an error", "err", err)
+		log.Error("stopped with an error", logattr.Err, err)
 
 		return &loggedError{err: fmt.Errorf("run app: %w", err)}
 	}

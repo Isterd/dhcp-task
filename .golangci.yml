@@ -117,6 +117,7 @@ linters:
           allow:
             - $gostd
             - github.com/yadro/dnsmgr/internal/dns
+            - github.com/yadro/dnsmgr/internal/logattr
         # Pure parser/renderer.
         resolvconf:
           list-mode: strict
@@ -145,6 +146,7 @@ linters:
             # File implements the domain port dns.ResolvFile with the parser.
             - github.com/yadro/dnsmgr/internal/dns
             - github.com/yadro/dnsmgr/internal/resolvconf
+            - github.com/yadro/dnsmgr/internal/logattr
 
   exclusions:
     generated: strict

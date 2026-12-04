@@ -129,9 +129,9 @@ The chain is `main` → `cli` → `config`, `app` → `grpc`. `main.go` only exe
 - `log/slog` only, passed as `*slog.Logger` dependency; no global logger in packages.
 - Messages are lowercase, short, and constant, with variable parts as attributes:
   ```go
-  log.Info("external resolv.conf change detected", "path", p, "before", old, "after", cur)
+  log.Info("resolv.conf changed externally", logattr.Path, p, "before", old, "after", cur)
   ```
-- Attribute keys: `snake_case`, stable (`path`, `generation`, `servers`, `node_id`, `err`).
+- Attribute keys: `snake_case`, stable. Keys used by more than one package are constants in `internal/logattr` (`logattr.Err`, `Path`, `Generation`, `Servers`, `Method`, `Status`, `Reason`, `Files`); one-off keys stay as literals at the call. An error is always `logattr.Err, err`. Key-value pairs only, no `slog.Attr` mixed in (sloglint).
 - Levels:
   - `Debug` — events and decisions;
   - `Info` — state changes: write, restore, drift detected;

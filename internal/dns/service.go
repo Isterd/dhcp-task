@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/yadro/dnsmgr/internal/logattr"
 )
 
 // ApplyError means the change is committed at Generation but resolv.conf
@@ -236,7 +238,7 @@ func (s *Service) Bootstrap(ctx context.Context) {
 	st, err := s.store.Save(context.WithoutCancel(ctx), s.state, servers)
 	if errors.Is(err, ErrStateCorrupted) {
 		s.corrupted = true
-		s.log.Warn("bootstrap import not saved, state corrupted", "err", err)
+		s.log.Warn("bootstrap import not saved, state corrupted", logattr.Err, err)
 
 		return
 	}
@@ -244,16 +246,16 @@ func (s *Service) Bootstrap(ctx context.Context) {
 	s.state = st
 	switch {
 	case st.Generation == 0:
-		s.log.Warn("bootstrap import not saved, starting without desired", "err", err)
+		s.log.Warn("bootstrap import not saved, starting without desired", logattr.Err, err)
 
 		return
 	case err != nil:
-		s.log.Warn("bootstrap import rolled back", "generation", st.Generation, "err", err)
+		s.log.Warn("bootstrap import rolled back", logattr.Generation, st.Generation, logattr.Err, err)
 	default:
 		s.log.Info(
 			"bootstrapped desired servers from resolv.conf",
-			"servers", list(st.Servers),
-			"generation", st.Generation,
+			logattr.Servers, list(st.Servers),
+			logattr.Generation, st.Generation,
 		)
 	}
 	// Bootstrap imports the file as is, so the first apply must not
@@ -266,7 +268,7 @@ func (s *Service) importable(ctx context.Context) (FileSnapshot, []netip.Addr, b
 	snap, err := s.file.Read(ctx)
 	switch {
 	case err != nil:
-		s.log.Warn("bootstrap skipped: cannot read resolv.conf", "err", err)
+		s.log.Warn("bootstrap skipped: cannot read resolv.conf", logattr.Err, err)
 
 		return snap, nil, false
 	case snap.Symlink || !snap.Exists || len(snap.Nameservers) == 0:
@@ -374,8 +376,9 @@ func (s *Service) prepare(raw []string, mutate mutation) ([]netip.Addr, error) {
 	for _, a := range req {
 		if a.Zone() != "" {
 			s.log.Warn(
-				"IPv6 zone in a nameserver: resolver support depends on the libc",
+				"nameserver has an ipv6 zone",
 				"server", a,
+				"hint", "zone support depends on the libc resolver",
 			)
 		}
 	}
@@ -432,15 +435,15 @@ func (s *Service) record(snap FileSnapshot) bool {
 		s.log.Info(
 			"resolv.conf removed externally",
 			"before", list(s.seenServers),
-			"status", o.Status,
+			logattr.Status, o.Status,
 		)
 	} else {
 		s.log.Info(
 			"resolv.conf changed externally",
 			"before", list(s.seenServers),
 			"after", list(snap.Nameservers),
-			"status", o.Status,
-			"reason", o.Reason,
+			logattr.Status, o.Status,
+			logattr.Reason, o.Reason,
 		)
 	}
 
