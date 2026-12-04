@@ -18,20 +18,53 @@ When an external or vendored skill (for example `golang-grpc`) disagrees with th
 | Domain: `Server`, `State`, domain errors, use cases `List/Add/Remove` | `internal/dns` | stdlib only (+ small interfaces it declares itself) |
 | resolv.conf parse/render (pure, no I/O) | `internal/resolvconf` | stdlib |
 | Atomic file writes | `internal/fsutil/atomicwrite` | stdlib |
-| resolv.conf I/O: `Lstat`, read, fingerprint, apply with `apply_mode` | `internal/resolvfile` | stdlib, `atomicwrite` |
-| Adapter of the file to the domain port `dns.ResolvFile` | `internal/dnsfile` | `internal/dns`, `resolvfile`, `resolvconf` |
+| resolv.conf I/O: `Lstat`, read, fingerprint, apply with `apply_mode`; implements `dns.ResolvFile` | `internal/resolvfile` | stdlib, `atomicwrite`, `internal/dns`, `resolvconf` |
 | State store: primary + backup, checksum, generation | `internal/storage` | `internal/dns`, `atomicwrite` |
 | Filesystem watch, debounce, rescan | `internal/watcher` | stdlib, `fsnotify` |
 | Drift detection and policy | `internal/reconciler` | `internal/dns`, `internal/resolvconf` |
-| gRPC transport, error mapping | `internal/handlers/grpc/...` | `gen/`, `internal/dns` |
-| Wiring, config, lifecycle | `cmd/dnsmgrd` | everything above |
+| gRPC handlers, `dns.Observation` ↔ proto | `internal/handlers/dns` | `gen/`, `internal/dns`, `handlers/errmap` |
+| The single domain → gRPC error mapping | `internal/handlers/errmap` | `gen/`, `internal/dns` |
+| gRPC health (read/write serving) | `internal/handlers/health` | `gen/` |
+| Flags, config loading and defaults, logger, signals | `cmd/dnsmgrd/internal/cli` | `gen/config`, `cmd/dnsmgrd/internal/app` |
+| Wiring and lifecycle: `New`, `Run`, `init*` | `cmd/dnsmgrd/internal/app` | everything above |
+| gRPC server: listeners, interceptors, service list, stop | `cmd/dnsmgrd/internal/grpc` | `gen/`, `internal/handlers/...` |
 | CLI | `client/` | `gen/` and `client/internal/...` only — **never** server `internal/` |
 
 Rules:
-- Generated proto types never travel past `internal/handlers/grpc` (server side) or `client/internal/dnsclient` (client side). Convert at the boundary.
+- Generated proto types never travel past `internal/handlers/**` and `cmd/dnsmgrd/**` (server side) or `client/internal/dnsclient` (client side). Convert at the boundary (`internal/handlers/dns/convert.go`).
 - `internal/dns` knows nothing about gRPC, files or fsnotify. It talks to the outside world only through interfaces it declares.
 - No packages named `util`, `common`, `helpers`, `misc`. Name a package after what it provides.
-- Dependency wiring lives only in `cmd/dnsmgrd/app.go`. No package-level mutable state; no `init()` with side effects.
+- Dependency wiring lives only in `cmd/dnsmgrd/internal/app`. No package-level mutable state; no `init()` with side effects.
+
+### Handlers (`internal/handlers`)
+
+One file per gRPC service, a separate `convert.go`, the error mapping in its own package. A handler is only "request → service → response": no interceptors, no server assembly.
+
+| Path | Holds |
+|---|---|
+| `internal/handlers/dns/read.go` | `ReadService` (`DnsReadService`), consumer interface `reader` |
+| `internal/handlers/dns/write.go` | `WriteService` (`DnsWriteService`), consumer interfaces `writer`, `writeHealth` |
+| `internal/handlers/dns/convert.go` | `dns.Observation` ↔ proto (`toProtoState`, `toProtoServers`, `fromProtoServers`, `toProtoStatus`) |
+| `internal/handlers/errmap/errmap.go` | `ToStatus`: domain error → `status` + `ErrorInfo` / `BadRequest` |
+| `internal/handlers/health/health.go` | `Health`: `health.Server`, `SetWriteServing`, `Shutdown` |
+
+### Server binary (`cmd/dnsmgrd`)
+
+The chain is `main` → `cli` → `app` → `grpc`. `main.go` only executes the cobra root command.
+
+| Path | Holds |
+|---|---|
+| `cmd/dnsmgrd/main.go` | `cli.NewRootCmd().Execute()`, exit code |
+| `internal/cli/root.go` | cobra root: `--config`, signals, `app.New` + `Run` |
+| `internal/cli/config.go` | load: embedded defaults + the user's file merged as maps, protojson, protovalidate |
+| `internal/cli/default_config.yaml` | `//go:embed`, the only place defaults live |
+| `internal/cli/log.go` | logger from config |
+| `internal/app/app.go` | `App`, `New` (one block per step, top to bottom), `Run`, `close` |
+| `internal/app/init.go` | `initStore`, `initResolvFile`, `initService`, `initWatcher`, `initReconciler`, `lockStateDir` |
+| `internal/grpc/server.go` | `Server`: `New`, `Run(ctx, eg)`, stop with a timeout |
+| `internal/grpc/grpc.go` | `newGRPCServer`: interceptors, the explicit service list, health, reflection |
+| `internal/grpc/interceptors.go` | recover, logging, protovalidate |
+| `internal/grpc/listen.go` | unix socket (stale socket, chmod) and TCP |
 
 ## 2. Errors
 
@@ -43,7 +76,7 @@ Rules:
   var ErrServerNotFound = errors.New("server not found")
   ```
   Match them with `errors.Is`. For typed errors use `errors.As`, or Go 1.26 `errors.AsType[T]`.
-- **Domain errors map to gRPC in one place:** a single function in `internal/handlers/grpc`. It turns domain errors into `status` with a code and a `google.rpc.ErrorInfo` reason from `error_reason.proto`. Rules for that function:
+- **Domain errors map to gRPC in one place:** `errmap.ToStatus` in `internal/handlers/errmap`. It turns domain errors into `status` with a code and a `google.rpc.ErrorInfo` reason from `error_reason.proto`. Rules for that function:
   - an unknown error becomes `codes.Internal` with a generic message;
   - the error is logged once at that point;
   - a raw error never leaks to the client.
@@ -88,7 +121,7 @@ Rules:
 ## 5. Time, paths, environment
 
 - No `time.Now()` in domain or reconciler logic. Inject `now func() time.Time` (or a tiny `Clock` interface) so tests can control time. `testing/synctest` covers timers.
-- No hard-coded system paths outside the config defaults in `cmd/dnsmgrd`. Every path (`resolv.conf`, state dir, backup dir, socket) comes from config.
+- No hard-coded system paths outside the config defaults (`cmd/dnsmgrd/internal/cli/default_config.yaml`) and the `--config` default. Every path (`resolv.conf`, state dir, backup dir, socket) comes from config.
 - No reading env vars deep in the code. Config is loaded once in `cmd/dnsmgrd` and passed down.
 
 ## 6. Logging
@@ -109,12 +142,36 @@ Rules:
 
 - Initialisms keep their case: `DNS`, `IP`, `ID`, `GRPC`, `URL` (`dnsServerID`, `parseIPAddr`).
 - Receivers: 1–2 letters, consistent within a type.
-- Comments are few and short. The default is no comment.
-- Exported identifiers get **one line** of godoc starting with the name (revive `exported` requires it); grouped `const`/`var` get one line on the block.
-- No package comments and no `doc.go` (revive `package-comments` is excluded): packages are described by the layout in `CLAUDE.md`.
-- Otherwise comment only a non-obvious **why**: an invariant, an ordering, an OS quirk, a spec decision. One line above the statement. Never restate what the code does, never comment every field or step.
+- The default is **no comment**. Write one only where something is non-obvious: an invariant, an ordering, an OS quirk, the reason for a decision. One or two lines above the statement or declaration.
+- No comment above `package` and no `doc.go`: packages are described by the layout in `CLAUDE.md` and §1.
+- Godoc that restates the signature is deleted: `// New returns ...`, `// Config of the service.`, `// Read implements X`. revive `exported` is disabled for that reason ("comments only where non-obvious").
+- Never restate what the code does, never comment every field or step.
 - Tests: the `// REQ-N: ...` line, nothing else unless the setup is truly non-obvious.
 - `TODO`/`FIXME` are linted by `godox`. Do not leave them in committed code. Write the limitation into the spec's "Ограничения" section instead.
+
+## 7a. Density and layout
+
+`wsl_v5` (with `--fix`) enforces most of this; the rest is review.
+
+- Logical blocks are separated by a blank line. A block is one step plus its error check:
+  ```go
+  state, err := store.Load(ctx)
+  if err != nil {
+      return fmt.Errorf("load state: %w", err)
+  }
+
+  file, err := initResolvFile(cfg, log)
+  ```
+- One assignment per line. No tuple assignments to save lines: `a, b := x, y`, `o.Status, o.Reason = ...` are banned. Allowed: a multi-value function result (`v, err := f()`) and a swap (`a, b = b, a`).
+- A call or signature that does not fit in ~100 columns puts **every** argument on its own line, closing parenthesis on its own line:
+  ```go
+  func (s *WriteService) AddServers(
+      ctx context.Context,
+      req *dnsmgrv1.AddServersRequest,
+  ) (*dnsmgrv1.AddServersResponse, error) {
+  ```
+  The same for struct literals that do not fit: one field per line.
+- Many identical `//nolint` in one file (thin wrappers over `os`, for example) become one `linters.exclusions.rules` entry with a path and a reason.
 
 ## 8. Modern Go (1.26)
 
@@ -128,11 +185,12 @@ Rules:
 
 ## Checklist
 
-- [ ] Package placement matches the table; no proto types outside the boundary.
+- [ ] Package placement matches the tables in §1; no proto types outside the boundary.
 - [ ] Errors are wrapped with an action and identifiers; sentinels are matched with `errors.Is`; the mapping table is up to date.
 - [ ] Every `Close` of a written file is checked.
 - [ ] No `time.Now()` / system paths / env reads in internal packages.
 - [ ] Every goroutine stops on ctx and is awaited.
 - [ ] Logs use constant messages and stable keys; no log-and-return.
-- [ ] Godoc on exported identifiers; `doc.go` exists.
+- [ ] No comment that restates the code; no package comments, no `doc.go`.
+- [ ] Blank line between blocks; one assignment per line; long calls one argument per line.
 - [ ] `//nolint` only with a linter name and a reason.

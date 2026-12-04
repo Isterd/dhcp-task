@@ -88,7 +88,9 @@ Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-sce
   - no `time.Sleep` synchronisation;
   - `-race` always;
   - `// REQ-N` comment on tests that prove a requirement.
-- `//nolint:<linter> // <reason>` only.
+- `//nolint:<linter> // <reason>` only. Many identical `nolint` in one file → one `exclusions.rules` entry.
+- Density (`wsl_v5`): a blank line between logical blocks (a step + its error check); one assignment per line, no `a, b := x, y`; a call or signature over ~100 columns puts every argument on its own line.
+- Comments only where non-obvious (invariant, ordering, OS quirk, reason). No package comments, no `doc.go`, no godoc that restates the signature.
 
 ## Workflow
 

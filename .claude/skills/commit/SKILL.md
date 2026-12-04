@@ -90,8 +90,8 @@ Required. Exactly one, from this list:
 | `watcher` | `internal/watcher` |
 | `reconciler` | `internal/reconciler` (drift detection and policy) |
 | `service` | `internal/dns` (domain, use cases) |
-| `grpc` | `internal/handlers/grpc` |
-| `server` | `cmd/dnsmgrd`, wiring, systemd unit |
+| `grpc` | `internal/handlers/...` (gRPC handlers, error mapping, health) |
+| `server` | `cmd/dnsmgrd/...` (cli, app wiring, gRPC server assembly), systemd unit |
 | `client` | `client/` (`dnsctl`) |
 | `cluster` | two-node replication (later stage) |
 | `build` | Makefile, `go.mod` |
