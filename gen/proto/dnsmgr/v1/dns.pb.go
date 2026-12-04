@@ -211,25 +211,11 @@ func (*ListServersRequest) Descriptor() ([]byte, []int) {
 	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{0}
 }
 
-// Текущее состояние DNS на узле.
+// Ответ на ListServers.
 type ListServersResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Желаемый список серверов (хранится сервисом), в порядке опроса.
-	Desired []*DnsServer `protobuf:"bytes,1,rep,name=desired,proto3" json:"desired,omitempty"`
-	// Валидные nameserver'ы из resolv.conf в порядке файла, прочитанные
-	// на этот запрос; включая адреса после третьего, которые glibc игнорирует.
-	Applied []*DnsServer `protobuf:"bytes,2,rep,name=applied,proto3" json:"applied,omitempty"`
-	// Статус синхронизации.
-	Status SyncStatus `protobuf:"varint,3,opt,name=status,proto3,enum=dnsmgr.v1.SyncStatus" json:"status,omitempty"`
-	// Человекочитаемая причина статуса; пусто при IN_SYNC без замечаний.
-	StatusReason string `protobuf:"bytes,4,opt,name=status_reason,json=statusReason,proto3" json:"status_reason,omitempty"`
-	// Версия desired; 0 — desired ещё не задан.
-	Generation uint64 `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
-	// Время последнего внешнего изменения resolv.conf с момента старта
-	// сервиса; не задано, если изменений не было.
-	LastExternalChangeAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_external_change_at,json=lastExternalChangeAt,proto3" json:"last_external_change_at,omitempty"`
-	// Время, когда был прочитан resolv.conf для этого ответа.
-	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	// Текущее состояние DNS на узле.
+	State         *DnsState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -264,51 +250,9 @@ func (*ListServersResponse) Descriptor() ([]byte, []int) {
 	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *ListServersResponse) GetDesired() []*DnsServer {
+func (x *ListServersResponse) GetState() *DnsState {
 	if x != nil {
-		return x.Desired
-	}
-	return nil
-}
-
-func (x *ListServersResponse) GetApplied() []*DnsServer {
-	if x != nil {
-		return x.Applied
-	}
-	return nil
-}
-
-func (x *ListServersResponse) GetStatus() SyncStatus {
-	if x != nil {
-		return x.Status
-	}
-	return SyncStatus_SYNC_STATUS_UNSPECIFIED
-}
-
-func (x *ListServersResponse) GetStatusReason() string {
-	if x != nil {
-		return x.StatusReason
-	}
-	return ""
-}
-
-func (x *ListServersResponse) GetGeneration() uint64 {
-	if x != nil {
-		return x.Generation
-	}
-	return 0
-}
-
-func (x *ListServersResponse) GetLastExternalChangeAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.LastExternalChangeAt
-	}
-	return nil
-}
-
-func (x *ListServersResponse) GetObservedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.ObservedAt
+		return x.State
 	}
 	return nil
 }
@@ -360,23 +304,11 @@ func (x *AddServersRequest) GetServers() []*DnsServer {
 	return nil
 }
 
-// Итоговое состояние после добавления (та же модель, что ListServersResponse).
+// Ответ на AddServers.
 type AddServersResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Желаемый список серверов после изменения.
-	Desired []*DnsServer `protobuf:"bytes,1,rep,name=desired,proto3" json:"desired,omitempty"`
-	// Nameserver'ы, прочитанные из resolv.conf после применения.
-	Applied []*DnsServer `protobuf:"bytes,2,rep,name=applied,proto3" json:"applied,omitempty"`
-	// Статус синхронизации.
-	Status SyncStatus `protobuf:"varint,3,opt,name=status,proto3,enum=dnsmgr.v1.SyncStatus" json:"status,omitempty"`
-	// Причина статуса.
-	StatusReason string `protobuf:"bytes,4,opt,name=status_reason,json=statusReason,proto3" json:"status_reason,omitempty"`
-	// Версия desired после изменения.
-	Generation uint64 `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
-	// Время последнего внешнего изменения resolv.conf.
-	LastExternalChangeAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_external_change_at,json=lastExternalChangeAt,proto3" json:"last_external_change_at,omitempty"`
-	// Время чтения resolv.conf для этого ответа.
-	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	// Состояние после добавления.
+	State         *DnsState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -411,51 +343,9 @@ func (*AddServersResponse) Descriptor() ([]byte, []int) {
 	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *AddServersResponse) GetDesired() []*DnsServer {
+func (x *AddServersResponse) GetState() *DnsState {
 	if x != nil {
-		return x.Desired
-	}
-	return nil
-}
-
-func (x *AddServersResponse) GetApplied() []*DnsServer {
-	if x != nil {
-		return x.Applied
-	}
-	return nil
-}
-
-func (x *AddServersResponse) GetStatus() SyncStatus {
-	if x != nil {
-		return x.Status
-	}
-	return SyncStatus_SYNC_STATUS_UNSPECIFIED
-}
-
-func (x *AddServersResponse) GetStatusReason() string {
-	if x != nil {
-		return x.StatusReason
-	}
-	return ""
-}
-
-func (x *AddServersResponse) GetGeneration() uint64 {
-	if x != nil {
-		return x.Generation
-	}
-	return 0
-}
-
-func (x *AddServersResponse) GetLastExternalChangeAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.LastExternalChangeAt
-	}
-	return nil
-}
-
-func (x *AddServersResponse) GetObservedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.ObservedAt
+		return x.State
 	}
 	return nil
 }
@@ -506,23 +396,11 @@ func (x *RemoveServersRequest) GetServers() []*DnsServer {
 	return nil
 }
 
-// Итоговое состояние после удаления (та же модель, что ListServersResponse).
+// Ответ на RemoveServers.
 type RemoveServersResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Желаемый список серверов после изменения.
-	Desired []*DnsServer `protobuf:"bytes,1,rep,name=desired,proto3" json:"desired,omitempty"`
-	// Nameserver'ы, прочитанные из resolv.conf после применения.
-	Applied []*DnsServer `protobuf:"bytes,2,rep,name=applied,proto3" json:"applied,omitempty"`
-	// Статус синхронизации.
-	Status SyncStatus `protobuf:"varint,3,opt,name=status,proto3,enum=dnsmgr.v1.SyncStatus" json:"status,omitempty"`
-	// Причина статуса.
-	StatusReason string `protobuf:"bytes,4,opt,name=status_reason,json=statusReason,proto3" json:"status_reason,omitempty"`
-	// Версия desired после изменения.
-	Generation uint64 `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
-	// Время последнего внешнего изменения resolv.conf.
-	LastExternalChangeAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_external_change_at,json=lastExternalChangeAt,proto3" json:"last_external_change_at,omitempty"`
-	// Время чтения resolv.conf для этого ответа.
-	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	// Состояние после удаления.
+	State         *DnsState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -557,49 +435,110 @@ func (*RemoveServersResponse) Descriptor() ([]byte, []int) {
 	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *RemoveServersResponse) GetDesired() []*DnsServer {
+func (x *RemoveServersResponse) GetState() *DnsState {
+	if x != nil {
+		return x.State
+	}
+	return nil
+}
+
+// Состояние DNS-серверов узла: что задал пользователь и что фактически
+// в resolv.conf. Одна модель для ответов на чтение и запись.
+type DnsState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Список, заданный пользователем (источник правды сервиса), в порядке опроса.
+	Desired []*DnsServer `protobuf:"bytes,1,rep,name=desired,proto3" json:"desired,omitempty"`
+	// Nameserver'ы, фактически записанные в resolv.conf на момент observed_at,
+	// в порядке файла; включая адреса после третьего, которые glibc игнорирует.
+	Applied []*DnsServer `protobuf:"bytes,2,rep,name=applied,proto3" json:"applied,omitempty"`
+	// Статус синхронизации desired и resolv.conf.
+	Status SyncStatus `protobuf:"varint,3,opt,name=status,proto3,enum=dnsmgr.v1.SyncStatus" json:"status,omitempty"`
+	// Почему статус не IN_SYNC; пусто для IN_SYNC без замечаний.
+	StatusReason string `protobuf:"bytes,4,opt,name=status_reason,json=statusReason,proto3" json:"status_reason,omitempty"`
+	// Поколение desired; растёт на каждую успешную запись. 0 — desired ещё не задан.
+	Generation uint64 `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
+	// Когда resolv.conf последний раз изменили не через dnsmgrd (с момента
+	// старта сервиса); не задано, если изменений не было.
+	LastExternalChangeAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_external_change_at,json=lastExternalChangeAt,proto3" json:"last_external_change_at,omitempty"`
+	// Когда resolv.conf прочитан для этого ответа.
+	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DnsState) Reset() {
+	*x = DnsState{}
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DnsState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DnsState) ProtoMessage() {}
+
+func (x *DnsState) ProtoReflect() protoreflect.Message {
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DnsState.ProtoReflect.Descriptor instead.
+func (*DnsState) Descriptor() ([]byte, []int) {
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DnsState) GetDesired() []*DnsServer {
 	if x != nil {
 		return x.Desired
 	}
 	return nil
 }
 
-func (x *RemoveServersResponse) GetApplied() []*DnsServer {
+func (x *DnsState) GetApplied() []*DnsServer {
 	if x != nil {
 		return x.Applied
 	}
 	return nil
 }
 
-func (x *RemoveServersResponse) GetStatus() SyncStatus {
+func (x *DnsState) GetStatus() SyncStatus {
 	if x != nil {
 		return x.Status
 	}
 	return SyncStatus_SYNC_STATUS_UNSPECIFIED
 }
 
-func (x *RemoveServersResponse) GetStatusReason() string {
+func (x *DnsState) GetStatusReason() string {
 	if x != nil {
 		return x.StatusReason
 	}
 	return ""
 }
 
-func (x *RemoveServersResponse) GetGeneration() uint64 {
+func (x *DnsState) GetGeneration() uint64 {
 	if x != nil {
 		return x.Generation
 	}
 	return 0
 }
 
-func (x *RemoveServersResponse) GetLastExternalChangeAt() *timestamppb.Timestamp {
+func (x *DnsState) GetLastExternalChangeAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.LastExternalChangeAt
 	}
 	return nil
 }
 
-func (x *RemoveServersResponse) GetObservedAt() *timestamppb.Timestamp {
+func (x *DnsState) GetObservedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ObservedAt
 	}
@@ -618,7 +557,7 @@ type DnsServer struct {
 
 func (x *DnsServer) Reset() {
 	*x = DnsServer{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -630,7 +569,7 @@ func (x *DnsServer) String() string {
 func (*DnsServer) ProtoMessage() {}
 
 func (x *DnsServer) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -643,7 +582,7 @@ func (x *DnsServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsServer.ProtoReflect.Descriptor instead.
 func (*DnsServer) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{6}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DnsServer) GetAddress() string {
@@ -658,36 +597,20 @@ var File_dnsmgr_v1_dns_proto protoreflect.FileDescriptor
 const file_dnsmgr_v1_dns_proto_rawDesc = "" +
 	"\n" +
 	"\x13dnsmgr/v1/dns.proto\x12\tdnsmgr.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x14\n" +
-	"\x12ListServersRequest\"\xf9\x02\n" +
-	"\x13ListServersResponse\x12.\n" +
-	"\adesired\x18\x01 \x03(\v2\x14.dnsmgr.v1.DnsServerR\adesired\x12.\n" +
-	"\aapplied\x18\x02 \x03(\v2\x14.dnsmgr.v1.DnsServerR\aapplied\x12-\n" +
-	"\x06status\x18\x03 \x01(\x0e2\x15.dnsmgr.v1.SyncStatusR\x06status\x12#\n" +
-	"\rstatus_reason\x18\x04 \x01(\tR\fstatusReason\x12\x1e\n" +
-	"\n" +
-	"generation\x18\x05 \x01(\x04R\n" +
-	"generation\x12Q\n" +
-	"\x17last_external_change_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14lastExternalChangeAt\x12;\n" +
-	"\vobserved_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"observedAt\"O\n" +
+	"\x12ListServersRequest\"@\n" +
+	"\x13ListServersResponse\x12)\n" +
+	"\x05state\x18\x01 \x01(\v2\x13.dnsmgr.v1.DnsStateR\x05state\"O\n" +
 	"\x11AddServersRequest\x12:\n" +
 	"\aservers\x18\x01 \x03(\v2\x14.dnsmgr.v1.DnsServerB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x03R\aservers\"\xf8\x02\n" +
-	"\x12AddServersResponse\x12.\n" +
-	"\adesired\x18\x01 \x03(\v2\x14.dnsmgr.v1.DnsServerR\adesired\x12.\n" +
-	"\aapplied\x18\x02 \x03(\v2\x14.dnsmgr.v1.DnsServerR\aapplied\x12-\n" +
-	"\x06status\x18\x03 \x01(\x0e2\x15.dnsmgr.v1.SyncStatusR\x06status\x12#\n" +
-	"\rstatus_reason\x18\x04 \x01(\tR\fstatusReason\x12\x1e\n" +
-	"\n" +
-	"generation\x18\x05 \x01(\x04R\n" +
-	"generation\x12Q\n" +
-	"\x17last_external_change_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14lastExternalChangeAt\x12;\n" +
-	"\vobserved_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"observedAt\"R\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x03R\aservers\"?\n" +
+	"\x12AddServersResponse\x12)\n" +
+	"\x05state\x18\x01 \x01(\v2\x13.dnsmgr.v1.DnsStateR\x05state\"R\n" +
 	"\x14RemoveServersRequest\x12:\n" +
 	"\aservers\x18\x01 \x03(\v2\x14.dnsmgr.v1.DnsServerB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x03R\aservers\"\xfb\x02\n" +
-	"\x15RemoveServersResponse\x12.\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x03R\aservers\"B\n" +
+	"\x15RemoveServersResponse\x12)\n" +
+	"\x05state\x18\x01 \x01(\v2\x13.dnsmgr.v1.DnsStateR\x05state\"\xee\x02\n" +
+	"\bDnsState\x12.\n" +
 	"\adesired\x18\x01 \x03(\v2\x14.dnsmgr.v1.DnsServerR\adesired\x12.\n" +
 	"\aapplied\x18\x02 \x03(\v2\x14.dnsmgr.v1.DnsServerR\aapplied\x12-\n" +
 	"\x06status\x18\x03 \x01(\x0e2\x15.dnsmgr.v1.SyncStatusR\x06status\x12#\n" +
@@ -738,7 +661,7 @@ func file_dnsmgr_v1_dns_proto_rawDescGZIP() []byte {
 }
 
 var file_dnsmgr_v1_dns_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_dnsmgr_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_dnsmgr_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_dnsmgr_v1_dns_proto_goTypes = []any{
 	(SyncStatus)(0),               // 0: dnsmgr.v1.SyncStatus
 	(ErrorReason)(0),              // 1: dnsmgr.v1.ErrorReason
@@ -748,38 +671,32 @@ var file_dnsmgr_v1_dns_proto_goTypes = []any{
 	(*AddServersResponse)(nil),    // 5: dnsmgr.v1.AddServersResponse
 	(*RemoveServersRequest)(nil),  // 6: dnsmgr.v1.RemoveServersRequest
 	(*RemoveServersResponse)(nil), // 7: dnsmgr.v1.RemoveServersResponse
-	(*DnsServer)(nil),             // 8: dnsmgr.v1.DnsServer
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(*DnsState)(nil),              // 8: dnsmgr.v1.DnsState
+	(*DnsServer)(nil),             // 9: dnsmgr.v1.DnsServer
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
 }
 var file_dnsmgr_v1_dns_proto_depIdxs = []int32{
-	8,  // 0: dnsmgr.v1.ListServersResponse.desired:type_name -> dnsmgr.v1.DnsServer
-	8,  // 1: dnsmgr.v1.ListServersResponse.applied:type_name -> dnsmgr.v1.DnsServer
-	0,  // 2: dnsmgr.v1.ListServersResponse.status:type_name -> dnsmgr.v1.SyncStatus
-	9,  // 3: dnsmgr.v1.ListServersResponse.last_external_change_at:type_name -> google.protobuf.Timestamp
-	9,  // 4: dnsmgr.v1.ListServersResponse.observed_at:type_name -> google.protobuf.Timestamp
-	8,  // 5: dnsmgr.v1.AddServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
-	8,  // 6: dnsmgr.v1.AddServersResponse.desired:type_name -> dnsmgr.v1.DnsServer
-	8,  // 7: dnsmgr.v1.AddServersResponse.applied:type_name -> dnsmgr.v1.DnsServer
-	0,  // 8: dnsmgr.v1.AddServersResponse.status:type_name -> dnsmgr.v1.SyncStatus
-	9,  // 9: dnsmgr.v1.AddServersResponse.last_external_change_at:type_name -> google.protobuf.Timestamp
-	9,  // 10: dnsmgr.v1.AddServersResponse.observed_at:type_name -> google.protobuf.Timestamp
-	8,  // 11: dnsmgr.v1.RemoveServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
-	8,  // 12: dnsmgr.v1.RemoveServersResponse.desired:type_name -> dnsmgr.v1.DnsServer
-	8,  // 13: dnsmgr.v1.RemoveServersResponse.applied:type_name -> dnsmgr.v1.DnsServer
-	0,  // 14: dnsmgr.v1.RemoveServersResponse.status:type_name -> dnsmgr.v1.SyncStatus
-	9,  // 15: dnsmgr.v1.RemoveServersResponse.last_external_change_at:type_name -> google.protobuf.Timestamp
-	9,  // 16: dnsmgr.v1.RemoveServersResponse.observed_at:type_name -> google.protobuf.Timestamp
-	2,  // 17: dnsmgr.v1.DnsReadService.ListServers:input_type -> dnsmgr.v1.ListServersRequest
-	4,  // 18: dnsmgr.v1.DnsWriteService.AddServers:input_type -> dnsmgr.v1.AddServersRequest
-	6,  // 19: dnsmgr.v1.DnsWriteService.RemoveServers:input_type -> dnsmgr.v1.RemoveServersRequest
-	3,  // 20: dnsmgr.v1.DnsReadService.ListServers:output_type -> dnsmgr.v1.ListServersResponse
-	5,  // 21: dnsmgr.v1.DnsWriteService.AddServers:output_type -> dnsmgr.v1.AddServersResponse
-	7,  // 22: dnsmgr.v1.DnsWriteService.RemoveServers:output_type -> dnsmgr.v1.RemoveServersResponse
-	20, // [20:23] is the sub-list for method output_type
-	17, // [17:20] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	8,  // 0: dnsmgr.v1.ListServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	9,  // 1: dnsmgr.v1.AddServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
+	8,  // 2: dnsmgr.v1.AddServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	9,  // 3: dnsmgr.v1.RemoveServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
+	8,  // 4: dnsmgr.v1.RemoveServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	9,  // 5: dnsmgr.v1.DnsState.desired:type_name -> dnsmgr.v1.DnsServer
+	9,  // 6: dnsmgr.v1.DnsState.applied:type_name -> dnsmgr.v1.DnsServer
+	0,  // 7: dnsmgr.v1.DnsState.status:type_name -> dnsmgr.v1.SyncStatus
+	10, // 8: dnsmgr.v1.DnsState.last_external_change_at:type_name -> google.protobuf.Timestamp
+	10, // 9: dnsmgr.v1.DnsState.observed_at:type_name -> google.protobuf.Timestamp
+	2,  // 10: dnsmgr.v1.DnsReadService.ListServers:input_type -> dnsmgr.v1.ListServersRequest
+	4,  // 11: dnsmgr.v1.DnsWriteService.AddServers:input_type -> dnsmgr.v1.AddServersRequest
+	6,  // 12: dnsmgr.v1.DnsWriteService.RemoveServers:input_type -> dnsmgr.v1.RemoveServersRequest
+	3,  // 13: dnsmgr.v1.DnsReadService.ListServers:output_type -> dnsmgr.v1.ListServersResponse
+	5,  // 14: dnsmgr.v1.DnsWriteService.AddServers:output_type -> dnsmgr.v1.AddServersResponse
+	7,  // 15: dnsmgr.v1.DnsWriteService.RemoveServers:output_type -> dnsmgr.v1.RemoveServersResponse
+	13, // [13:16] is the sub-list for method output_type
+	10, // [10:13] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_dnsmgr_v1_dns_proto_init() }
@@ -793,7 +710,7 @@ func file_dnsmgr_v1_dns_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dnsmgr_v1_dns_proto_rawDesc), len(file_dnsmgr_v1_dns_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

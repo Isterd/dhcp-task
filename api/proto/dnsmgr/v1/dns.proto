@@ -16,24 +16,10 @@ service DnsReadService {
 // Запрос списка серверов.
 message ListServersRequest {}
 
-// Текущее состояние DNS на узле.
+// Ответ на ListServers.
 message ListServersResponse {
-  // Желаемый список серверов (хранится сервисом), в порядке опроса.
-  repeated DnsServer desired = 1;
-  // Валидные nameserver'ы из resolv.conf в порядке файла, прочитанные
-  // на этот запрос; включая адреса после третьего, которые glibc игнорирует.
-  repeated DnsServer applied = 2;
-  // Статус синхронизации.
-  SyncStatus status = 3;
-  // Человекочитаемая причина статуса; пусто при IN_SYNC без замечаний.
-  string status_reason = 4;
-  // Версия desired; 0 — desired ещё не задан.
-  uint64 generation = 5;
-  // Время последнего внешнего изменения resolv.conf с момента старта
-  // сервиса; не задано, если изменений не было.
-  google.protobuf.Timestamp last_external_change_at = 6;
-  // Время, когда был прочитан resolv.conf для этого ответа.
-  google.protobuf.Timestamp observed_at = 7;
+  // Текущее состояние DNS на узле.
+  DnsState state = 1;
 }
 
 // Изменение списка DNS-серверов. Каждый вызов атомарен: применяются
@@ -60,22 +46,10 @@ message AddServersRequest {
   }];
 }
 
-// Итоговое состояние после добавления (та же модель, что ListServersResponse).
+// Ответ на AddServers.
 message AddServersResponse {
-  // Желаемый список серверов после изменения.
-  repeated DnsServer desired = 1;
-  // Nameserver'ы, прочитанные из resolv.conf после применения.
-  repeated DnsServer applied = 2;
-  // Статус синхронизации.
-  SyncStatus status = 3;
-  // Причина статуса.
-  string status_reason = 4;
-  // Версия desired после изменения.
-  uint64 generation = 5;
-  // Время последнего внешнего изменения resolv.conf.
-  google.protobuf.Timestamp last_external_change_at = 6;
-  // Время чтения resolv.conf для этого ответа.
-  google.protobuf.Timestamp observed_at = 7;
+  // Состояние после добавления.
+  DnsState state = 1;
 }
 
 // Запрос на удаление серверов.
@@ -87,21 +61,30 @@ message RemoveServersRequest {
   }];
 }
 
-// Итоговое состояние после удаления (та же модель, что ListServersResponse).
+// Ответ на RemoveServers.
 message RemoveServersResponse {
-  // Желаемый список серверов после изменения.
+  // Состояние после удаления.
+  DnsState state = 1;
+}
+
+// Состояние DNS-серверов узла: что задал пользователь и что фактически
+// в resolv.conf. Одна модель для ответов на чтение и запись.
+message DnsState {
+  // Список, заданный пользователем (источник правды сервиса), в порядке опроса.
   repeated DnsServer desired = 1;
-  // Nameserver'ы, прочитанные из resolv.conf после применения.
+  // Nameserver'ы, фактически записанные в resolv.conf на момент observed_at,
+  // в порядке файла; включая адреса после третьего, которые glibc игнорирует.
   repeated DnsServer applied = 2;
-  // Статус синхронизации.
+  // Статус синхронизации desired и resolv.conf.
   SyncStatus status = 3;
-  // Причина статуса.
+  // Почему статус не IN_SYNC; пусто для IN_SYNC без замечаний.
   string status_reason = 4;
-  // Версия desired после изменения.
+  // Поколение desired; растёт на каждую успешную запись. 0 — desired ещё не задан.
   uint64 generation = 5;
-  // Время последнего внешнего изменения resolv.conf.
+  // Когда resolv.conf последний раз изменили не через dnsmgrd (с момента
+  // старта сервиса); не задано, если изменений не было.
   google.protobuf.Timestamp last_external_change_at = 6;
-  // Время чтения resolv.conf для этого ответа.
+  // Когда resolv.conf прочитан для этого ответа.
   google.protobuf.Timestamp observed_at = 7;
 }
 

@@ -11,7 +11,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 )
@@ -64,15 +63,7 @@ func (c *Client) List(ctx context.Context) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(
-		r.GetDesired(),
-		r.GetApplied(),
-		r.GetStatus(),
-		r.GetStatusReason(),
-		r.GetGeneration(),
-		r.GetLastExternalChangeAt(),
-		r.GetObservedAt(),
-	), nil
+	return state(r.GetState()), nil
 }
 
 func (c *Client) Add(ctx context.Context, servers []string) (State, error) {
@@ -81,15 +72,7 @@ func (c *Client) Add(ctx context.Context, servers []string) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(
-		r.GetDesired(),
-		r.GetApplied(),
-		r.GetStatus(),
-		r.GetStatusReason(),
-		r.GetGeneration(),
-		r.GetLastExternalChangeAt(),
-		r.GetObservedAt(),
-	), nil
+	return state(r.GetState()), nil
 }
 
 func (c *Client) Remove(ctx context.Context, servers []string) (State, error) {
@@ -98,15 +81,7 @@ func (c *Client) Remove(ctx context.Context, servers []string) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(
-		r.GetDesired(),
-		r.GetApplied(),
-		r.GetStatus(),
-		r.GetStatusReason(),
-		r.GetGeneration(),
-		r.GetLastExternalChangeAt(),
-		r.GetObservedAt(),
-	), nil
+	return state(r.GetState()), nil
 }
 
 func decode(err error) error {
@@ -156,22 +131,16 @@ func fromProto(servers []*dnsmgrv1.DnsServer) []string {
 	return out
 }
 
-func state(
-	desired, applied []*dnsmgrv1.DnsServer,
-	st dnsmgrv1.SyncStatus,
-	reason string,
-	gen uint64,
-	lastExternal, observed *timestamppb.Timestamp,
-) State {
+func state(st *dnsmgrv1.DnsState) State {
 	s := State{
-		Desired:      fromProto(desired),
-		Applied:      fromProto(applied),
-		StatusReason: reason,
-		Generation:   gen,
+		Desired:      fromProto(st.GetDesired()),
+		Applied:      fromProto(st.GetApplied()),
+		StatusReason: st.GetStatusReason(),
+		Generation:   st.GetGeneration(),
 		Status:       StatusUnknown,
 	}
 
-	switch st {
+	switch st.GetStatus() {
 	case dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC:
 		s.Status = StatusInSync
 	case dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED:
@@ -181,12 +150,12 @@ func state(
 	case dnsmgrv1.SyncStatus_SYNC_STATUS_UNKNOWN, dnsmgrv1.SyncStatus_SYNC_STATUS_UNSPECIFIED:
 	}
 
-	if lastExternal != nil {
-		s.LastExternalChangeAt = lastExternal.AsTime()
+	if t := st.GetLastExternalChangeAt(); t != nil {
+		s.LastExternalChangeAt = t.AsTime()
 	}
 
-	if observed != nil {
-		s.ObservedAt = observed.AsTime()
+	if t := st.GetObservedAt(); t != nil {
+		s.ObservedAt = t.AsTime()
 	}
 
 	return s

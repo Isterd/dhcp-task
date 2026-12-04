@@ -119,13 +119,13 @@ func TestReadHandler_List(t *testing.T) {
 	r, err := c.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
 
 	require.NoError(t, err)
-	assert.Equal(t, "10.0.0.1", r.GetDesired()[0].GetAddress())
-	assert.Equal(t, "192.0.2.1", r.GetApplied()[0].GetAddress())
-	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED, r.GetStatus())
-	assert.Equal(t, observation.Reason, r.GetStatusReason())
-	assert.Equal(t, uint64(4), r.GetGeneration())
-	assert.Nil(t, r.GetLastExternalChangeAt(), "no external change yet")
-	assert.Equal(t, observation.ObservedAt, r.GetObservedAt().AsTime())
+	assert.Equal(t, "10.0.0.1", r.GetState().GetDesired()[0].GetAddress())
+	assert.Equal(t, "192.0.2.1", r.GetState().GetApplied()[0].GetAddress())
+	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED, r.GetState().GetStatus())
+	assert.Equal(t, observation.Reason, r.GetState().GetStatusReason())
+	assert.Equal(t, uint64(4), r.GetState().GetGeneration())
+	assert.Nil(t, r.GetState().GetLastExternalChangeAt(), "no external change yet")
+	assert.Equal(t, observation.ObservedAt, r.GetState().GetObservedAt().AsTime())
 }
 
 // REQ-1.
@@ -141,7 +141,7 @@ func TestWriteHandler_AddRemove(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10.0.0.1", "10.0.0.2"}, svc.got)
-	assert.Equal(t, uint64(4), ar.GetGeneration())
+	assert.Equal(t, uint64(4), ar.GetState().GetGeneration())
 
 	rr, err := c.write.RemoveServers(
 		t.Context(),
@@ -149,7 +149,7 @@ func TestWriteHandler_AddRemove(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10.0.0.1"}, svc.got)
-	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED, rr.GetStatus())
+	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED, rr.GetState().GetStatus())
 }
 
 func errorInfo(t *testing.T, err error) *errdetails.ErrorInfo {

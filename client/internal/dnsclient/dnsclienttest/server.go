@@ -96,15 +96,7 @@ func (s *Server) ListServers(
 		return nil, err
 	}
 
-	return &dnsmgrv1.ListServersResponse{
-		Desired:              st.desired,
-		Applied:              st.applied,
-		Status:               st.status,
-		StatusReason:         st.reason,
-		Generation:           st.generation,
-		LastExternalChangeAt: st.lastExternal,
-		ObservedAt:           st.observed,
-	}, nil
+	return &dnsmgrv1.ListServersResponse{State: st}, nil
 }
 
 func (s *Server) AddServers(
@@ -116,15 +108,7 @@ func (s *Server) AddServers(
 		return nil, err
 	}
 
-	return &dnsmgrv1.AddServersResponse{
-		Desired:              st.desired,
-		Applied:              st.applied,
-		Status:               st.status,
-		StatusReason:         st.reason,
-		Generation:           st.generation,
-		LastExternalChangeAt: st.lastExternal,
-		ObservedAt:           st.observed,
-	}, nil
+	return &dnsmgrv1.AddServersResponse{State: st}, nil
 }
 
 func (s *Server) RemoveServers(
@@ -136,26 +120,10 @@ func (s *Server) RemoveServers(
 		return nil, err
 	}
 
-	return &dnsmgrv1.RemoveServersResponse{
-		Desired:              st.desired,
-		Applied:              st.applied,
-		Status:               st.status,
-		StatusReason:         st.reason,
-		Generation:           st.generation,
-		LastExternalChangeAt: st.lastExternal,
-		ObservedAt:           st.observed,
-	}, nil
+	return &dnsmgrv1.RemoveServersResponse{State: st}, nil
 }
 
-type answer struct {
-	desired, applied       []*dnsmgrv1.DnsServer
-	status                 dnsmgrv1.SyncStatus
-	reason                 string
-	generation             uint64
-	lastExternal, observed *timestamppb.Timestamp
-}
-
-func (s *Server) answer(req []*dnsmgrv1.DnsServer) (answer, error) {
+func (s *Server) answer(req []*dnsmgrv1.DnsServer) (*dnsmgrv1.DnsState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -167,25 +135,26 @@ func (s *Server) answer(req []*dnsmgrv1.DnsServer) (answer, error) {
 	}
 
 	if f := s.failure; f != nil {
-		return answer{}, f.status()
+		return nil, f.status()
 	}
 
-	a := answer{
-		desired:    servers(s.state.Desired),
-		applied:    servers(s.state.Applied),
-		reason:     s.state.StatusReason,
-		generation: s.state.Generation,
-		status:     dnsmgrv1.SyncStatus(dnsmgrv1.SyncStatus_value["SYNC_STATUS_"+s.state.Status]),
+	st := &dnsmgrv1.DnsState{
+		Desired:      servers(s.state.Desired),
+		Applied:      servers(s.state.Applied),
+		StatusReason: s.state.StatusReason,
+		Generation:   s.state.Generation,
+		Status:       dnsmgrv1.SyncStatus(dnsmgrv1.SyncStatus_value["SYNC_STATUS_"+s.state.Status]),
 	}
+
 	if !s.state.LastExternalChangeAt.IsZero() {
-		a.lastExternal = timestamppb.New(s.state.LastExternalChangeAt)
+		st.LastExternalChangeAt = timestamppb.New(s.state.LastExternalChangeAt)
 	}
 
 	if !s.state.ObservedAt.IsZero() {
-		a.observed = timestamppb.New(s.state.ObservedAt)
+		st.ObservedAt = timestamppb.New(s.state.ObservedAt)
 	}
 
-	return a, nil
+	return st, nil
 }
 
 func (f *Failure) status() error {

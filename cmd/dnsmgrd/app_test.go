@@ -206,8 +206,8 @@ func TestApp_bootstrap(t *testing.T) {
 			resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.gen, resp.GetGeneration())
-			assert.Equal(t, tt.status, resp.GetStatus())
+			assert.Equal(t, tt.gen, resp.GetState().GetGeneration())
+			assert.Equal(t, tt.status, resp.GetState().GetStatus())
 			// The startup apply-once would run right away; give it time to.
 			require.Never(
 				t,
@@ -315,7 +315,7 @@ func TestApp_startWithDrift(t *testing.T) {
 	require.Eventually(t, func() bool {
 		resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
 
-		return err == nil && resp.GetStatus() == dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC
+		return err == nil && resp.GetState().GetStatus() == dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC
 	}, eventually, tick)
 	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
 }

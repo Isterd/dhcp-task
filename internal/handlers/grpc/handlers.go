@@ -30,19 +30,8 @@ func (h *readHandler) ListServers(
 	_ *dnsmgrv1.ListServersRequest,
 ) (*dnsmgrv1.ListServersResponse, error) {
 	o := h.svc.List(ctx)
-	r := &dnsmgrv1.ListServersResponse{}
-	fill(
-		o,
-		&r.Desired,
-		&r.Applied,
-		&r.Status,
-		&r.StatusReason,
-		&r.Generation,
-		&r.LastExternalChangeAt,
-		&r.ObservedAt,
-	)
 
-	return r, nil
+	return &dnsmgrv1.ListServersResponse{State: state(o)}, nil
 }
 
 type writeHandler struct {
@@ -62,19 +51,7 @@ func (h *writeHandler) AddServers(
 		return nil, h.fail(ctx, "AddServers", err)
 	}
 
-	r := &dnsmgrv1.AddServersResponse{}
-	fill(
-		o,
-		&r.Desired,
-		&r.Applied,
-		&r.Status,
-		&r.StatusReason,
-		&r.Generation,
-		&r.LastExternalChangeAt,
-		&r.ObservedAt,
-	)
-
-	return r, nil
+	return &dnsmgrv1.AddServersResponse{State: state(o)}, nil
 }
 
 func (h *writeHandler) RemoveServers(
@@ -86,19 +63,7 @@ func (h *writeHandler) RemoveServers(
 		return nil, h.fail(ctx, "RemoveServers", err)
 	}
 
-	r := &dnsmgrv1.RemoveServersResponse{}
-	fill(
-		o,
-		&r.Desired,
-		&r.Applied,
-		&r.Status,
-		&r.StatusReason,
-		&r.Generation,
-		&r.LastExternalChangeAt,
-		&r.ObservedAt,
-	)
-
-	return r, nil
+	return &dnsmgrv1.RemoveServersResponse{State: state(o)}, nil
 }
 
 // fail maps err; a write that met an unavailable backup or the latch takes
@@ -120,29 +85,24 @@ func addresses(servers []*dnsmgrv1.DnsServer) []string {
 	return out
 }
 
-// fill writes an observation into the fields shared by the three responses.
-func fill(
-	o dns.Observation,
-	desired, applied *[]*dnsmgrv1.DnsServer,
-	st *dnsmgrv1.SyncStatus,
-	reason *string,
-	generation *uint64,
-	lastExternal, observed **timestamppb.Timestamp,
-) {
-	*desired = servers(o.Desired.Servers)
-	*applied = servers(o.Applied)
+func state(o dns.Observation) *dnsmgrv1.DnsState {
+	st := &dnsmgrv1.DnsState{
+		Desired:      servers(o.Desired.Servers),
+		Applied:      servers(o.Applied),
+		Status:       syncStatus(o.Status),
+		StatusReason: o.Reason,
+		Generation:   o.Desired.Generation,
+	}
 
-	*st = syncStatus(o.Status)
-	*reason = o.Reason
-
-	*generation = o.Desired.Generation
 	if !o.LastExternalChangeAt.IsZero() {
-		*lastExternal = timestamppb.New(o.LastExternalChangeAt)
+		st.LastExternalChangeAt = timestamppb.New(o.LastExternalChangeAt)
 	}
 
 	if !o.ObservedAt.IsZero() {
-		*observed = timestamppb.New(o.ObservedAt)
+		st.ObservedAt = timestamppb.New(o.ObservedAt)
 	}
+
+	return st
 }
 
 func servers(addrs []netip.Addr) []*dnsmgrv1.DnsServer {

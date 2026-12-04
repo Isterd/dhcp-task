@@ -243,9 +243,23 @@ enum SyncStatus {
   SYNC_STATUS_UNKNOWN = 3;
   SYNC_STATUS_UNMANAGED = 4;                        // Q1
 }
+
+message DnsState {                                  // общая модель ответа (Q2)
+  repeated DnsServer desired = 1;
+  repeated DnsServer applied = 2;
+  SyncStatus status = 3;
+  string status_reason = 4;
+  uint64 generation = 5;
+  google.protobuf.Timestamp last_external_change_at = 6;
+  google.protobuf.Timestamp observed_at = 7;
+}
+
+message ListServersResponse   { DnsState state = 1; }
+message AddServersResponse    { DnsState state = 1; }
+message RemoveServersResponse { DnsState state = 1; }
 ```
 
-`ListServersResponse` — поля из промпта §5. `AddServersResponse` и `RemoveServersResponse` — те же поля с теми же номерами (Q2). Уникальность внутри запроса **не** проверяется в protovalidate: дубликаты → `ALREADY_EXISTS` в домене (REQ-8). `ErrorInfo.domain = "dnsmgr.yadro.com"` (Q2).
+Поля `DnsState` — из промпта §5. Все три ответа несут одно сообщение `DnsState` (Q2). Уникальность внутри запроса **не** проверяется в protovalidate: дубликаты → `ALREADY_EXISTS` в домене (REQ-8). `ErrorInfo.domain = "dnsmgr.yadro.com"` (Q2).
 
 ### Поток записи
 
@@ -549,6 +563,7 @@ log:
 | 2026-12-04 | Пустой desired никогда не применяется автоматически (enforce, Q7, `Reapply`) поверх файла с nameserver'ами; стереть все DNS можно только явным `remove`, его незавершённый apply доводится | На диске пустой desired после отката импорта bootstrap (`generation = 2`) неотличим от осознанного «удалить все»; автоматическое применение стёрло бы DNS от DHCP (REQ-11) |
 | 2026-12-04 | `Reapply` на симлинке с нечитаемой целью — не ошибка, а `UNMANAGED` | Иначе reconciler бесконечно повторял бы «неудачный apply» чужого файла |
 | 2026-12-04 | `dnsctl --timeout` ≤ 0 — ошибка использования (код 2) | Иначе запрос отваливался бы мгновенно с сообщением «запись могла примениться» |
+| 2026-12-04 | Ответы `ListServers`/`AddServers`/`RemoveServers` — одно поле `DnsState state = 1` вместо семи продублированных полей (ломающее изменение, релиза не было) | Решение пользователя при рефакторинге: одна модель ответа, без дублирования в proto, хендлере и клиенте |
 | 2026-12-02 | `debounce` ∈ (0, 10 с], `rescan_interval` ∈ [1 с, 1 ч] | Защита от опечаток в конфиге; спека диапазоны не задавала |
 | 2026-12-02 | Новый файл при записи на месте получает ровно `perm` (явный `chmod`) и `fsync` каталога | `OpenFile` применяет umask: при `UMask=0077` `resolv.conf` стал бы `0600` |
 
@@ -559,7 +574,7 @@ log:
 | # | Вопрос | Решение |
 |---|---|---|
 | Q1 | `UNMANAGED` — отдельный `SyncStatus`? | Да, `SYNC_STATUS_UNMANAGED` |
-| Q2 | Форма ответов write-методов, константы API | Те же поля и номера, что у `ListServersResponse`, отдельными сообщениями; `ErrorInfo.domain = "dnsmgr.yadro.com"`; `max_items: 3` в запросах |
+| Q2 | Форма ответов write-методов, константы API | Те же поля и номера, что у `ListServersResponse`, отдельными сообщениями (2026-12-04 пользователь заменил на общее сообщение `DnsState` в поле `state = 1` всех трёх ответов); `ErrorInfo.domain = "dnsmgr.yadro.com"`; `max_items: 3` в запросах |
 | Q3 | Новые REQ-12, REQ-13 | Приняты |
 | Q4 | Пакет `internal/resolvfile`, scope `resolvfile` | Принято; обновления границ, depguard, раскладки и scope — в коммите T-6 |
 | Q5 | TCP без TLS | TCP выключен по умолчанию, без TLS, `Warn` при включении; TLS — с кластером |
