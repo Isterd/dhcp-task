@@ -52,6 +52,7 @@ configs/ systemd/ docs/
 | `make check-deps` | check that the tools are in `PATH`: go, golangci-lint, buf, protoc-gen-go, protoc-gen-go-grpc, protoc-gen-doc, mockery, jq |
 | `make gogen` | `go generate ./...` (buf: Go code and the `docs/gen/` reference, mockery) |
 | `make gogen-check` | `gogen`, then `git diff --exit-code` on `gen/`, `docs/gen/` and `mock_*_test.go`: regenerated code must be staged |
+| `make test-integration` | unit + `//go:build integration` tests (daemon, sockets, fsnotify); not part of `make check`, run in CI |
 | `make test` / `make lint` / `make fmts` / `make build` | the usual; lint = golangci-lint + buf lint + shellcheck; `GO_PKGS=./internal/x/...` narrows |
 | `make cover` | tests with `coverage.txt` + `coverage.html` |
 | `make gomod` / `make clean-gen` | `go mod tidy` / delete `gen/` |
@@ -85,6 +86,7 @@ Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-sce
 - No `time.Now()`, system paths or env reads in `internal/`. Inject them.
 - Every goroutine stops on ctx and is awaited.
 - Tests:
+  - unit by default: nothing is started (no gRPC server, socket, daemon, fsnotify); such tests carry `//go:build integration`;
   - no `time.Sleep` synchronisation;
   - `-race` always;
   - no `REQ-N` in code or tests: names describe the case; the REQ → test link is the spec's "Проверка" and failure-scenario table.

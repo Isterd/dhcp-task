@@ -1,3 +1,5 @@
+//go:build integration
+
 package reconciler_test
 
 import (

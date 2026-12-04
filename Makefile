@@ -46,6 +46,12 @@ test: #@makehelp Run unit tests in $(GO_PKGS). Example GO_PKGS=./internal/storag
 	go test $(TEST_ARGS) $(GO_PKGS)
 	@echo "⇒ OK"
 
+.PHONY: test-integration
+test-integration: #@makehelp Run unit and integration tests: real daemon, sockets, fsnotify
+	@echo "⇒ Run go test -tags integration"
+	go test -tags integration $(TEST_ARGS) $(GO_PKGS)
+	@echo "⇒ OK"
+
 .PHONY: cover
 cover: #@makehelp Run tests and produce coverage.html
 	@echo "⇒ Run go test with coverage output"

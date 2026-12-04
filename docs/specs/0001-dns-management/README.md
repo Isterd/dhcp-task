@@ -74,7 +74,7 @@
   - внешнее изменение, случившееся до нашей записи и ещё не обработанное (окно debounce), фиксируется до того, как мы перезапишем файл;
   - пропущенное событие FS ловится периодическим rescan (`rescan_interval`, по умолчанию 30 с), переполнение/ошибка fsnotify вызывает немедленный rescan;
   - повторный rescan того же внешнего содержимого не фиксирует изменение повторно.
-- Проверка: `internal/watcher` `TestWatcher_modes` (реальная FS, `Eventually`), `TestWatcher_partialWrite`, `TestWatcher_rescan`, `TestWatcher_overflow`; `internal/dns` `TestService_Observe/*` (own_write, no_dns, external_after_own, identical_content_after_reapply, deleted), `TestService_listDuringPartialWrite`; `internal/dns` `TestService_Add_externalChangeBeforeWrite`; ручные рецепты `docs/failure-scenarios.md`.
+- Проверка: `internal/watcher` `TestWatcher_modes` (реальный fsnotify, `Eventually`; тег `integration`), `TestWatcher_partialWrite`, `TestWatcher_rescan`, `TestWatcher_overflow`; `internal/dns` `TestService_Observe/*` (own_write, no_dns, external_after_own, identical_content_after_reapply, deleted), `TestService_listDuringPartialWrite`; `internal/dns` `TestService_Add_externalChangeBeforeWrite`; ручные рецепты `docs/failure-scenarios.md`.
 
 ### REQ-4. Политика дрейфа
 `drift_policy: report` (по умолчанию) — дрейф только показывается и логируется. `drift_policy: enforce` — после debounce сервис возвращает в файл desired; если файл перетирается снова и снова, задержка перед повторным применением растёт экспоненциально (1 с → ×2 → максимум 5 мин) и сбрасывается после 5 мин без внешних изменений. Если файл стал симлинком — не применяем (REQ-9).
@@ -185,7 +185,7 @@ Systemd-юнит стартует и при отсутствующем ката�
 - Глобальные флаги: `--socket` (по умолчанию `/run/dnsmgr/grpc.sock`), `--addr` (TCP, взаимоисключающий с `--socket`), `--timeout` (по умолчанию 5 с).
 - Ошибки — человекочитаемые по `ErrorReason`; для `APPLY_FAILED` — «сохранено (generation N), но не применено».
 - Коды выхода: `0` — успех; `1` — ошибка операции (включая ответ сервера `InvalidArgument` и недоступный сервер); `2` — ошибка использования, обнаруженная до вызова сервера (флаги, аргументы, адрес не разбирается `netip`).
-- Проверка: `client/internal/cli` `TestList_golden` (table, json; каждый статус), `TestExitCodes`, `TestErrors_byReason`; против in-process сервера на bufconn.
+- Проверка: `client/internal/cli` `TestList_golden` (table, json; каждый статус), `TestExitCodes`, `TestErrors_byReason`; через настоящий `dnsclient` поверх соединения в памяти (`dnsclienttest.Server.Conn`), без gRPC-сервера.
 
 ## Решение
 
@@ -368,6 +368,8 @@ log:
 - Путь backup продублирован в юните и в конфиге; при смене — менять оба (сказано в `docs/configuration.md`).
 
 ## Сценарии отказов
+
+Тесты `cmd/dnsmgrd/internal/app` (`TestApp_*`), `TestListen`, `TestRootCmd_startErrorLogged`, `TestWatcher_modes` и `TestReconciler_enforceModes` поднимают демон, сокеты или fsnotify: они под тегом `integration` (`make test-integration`), остальные — юнит-тесты в `make check`.
 
 | Сценарий | Ожидаемое поведение | REQ | Тест |
 |---|---|---|---|

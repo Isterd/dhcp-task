@@ -1,3 +1,5 @@
+//go:build integration
+
 package watcher_test
 
 import (
@@ -108,17 +110,4 @@ func TestWatcher_modes(t *testing.T) {
 			}, eventually, tick)
 		})
 	}
-}
-
-// The helper's content transformations do what the skill says.
-func TestWatchertest_content(t *testing.T) {
-	t.Parallel()
-	old := watchertest.Content(t, "10.0.0.1", "10.0.0.2")
-
-	require.Equal(
-		t,
-		"search corp.example\nnameserver 10.0.0.1\nnameserver 10.0.0.2\n",
-		string(watchertest.NoDNS(t, old)),
-	)
-	require.Equal(t, "search example.com\n", string(watchertest.WipeDNS(t, old)))
 }

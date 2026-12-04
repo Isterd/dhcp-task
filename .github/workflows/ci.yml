@@ -47,4 +47,5 @@ jobs:
       # shellcheck and jq are preinstalled on ubuntu-latest.
       - run: make check-deps
       - run: make check
+      - run: make test-integration
 

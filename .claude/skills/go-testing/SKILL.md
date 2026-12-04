@@ -1,6 +1,6 @@
 ---
 name: go-testing
-description: Use when writing, reviewing or debugging Go tests in this repository — unit, filesystem integration, gRPC (bufconn), fuzz and timer-driven tests. Defines test doubles policy (hand-written fakes vs mockery), filesystem isolation, timing rules and golden files.
+description: Use when writing, reviewing or debugging Go tests in this repository — unit tests (default, nothing started), integration tests under the integration build tag, fuzz and timer-driven tests. Defines test doubles policy (hand-written fakes vs mockery), filesystem isolation, timing rules and golden files.
 ---
 
 # Go testing (dnsmgr)
@@ -80,10 +80,12 @@ Watcher and reconciler tests reproduce real DHCP clients. Use the modes from the
 
 Implement them as a Go test helper (e.g. `internal/watcher/watchertest`) that follows the mode table of the `dhcp-simulator` skill, so that unit tests and the manual recipes in `docs/failure-scenarios.md` model the same behaviour. When you change one, change both.
 
-## 7. gRPC
+## 7. Unit vs integration
 
-- In-process server over `google.golang.org/grpc/test/bufconn`, with the **same interceptors** as production (protovalidate, recovery, logging).
-- Test through the real `client/internal/dnsclient` where the test is about the client, and through raw generated stubs where it is about the server.
+- `make check` runs **unit tests only**: nothing is started — no gRPC server (not even bufconn), no listener or socket, no daemon, no real fsnotify. A temp dir (`t.TempDir()`) is fine.
+- Handlers are called as methods with a fake service (`internal/handlers/dns`). The interceptor chain is tested by running `interceptors(...)` around a handler, without a transport (`cmd/dnsmgrd/internal/grpc`).
+- `dnsctl` is tested through the real `dnsclient` over `dnsclienttest.Server.Conn()`: an in-memory `grpc.ClientConnInterface` that calls the stand-in directly and returns real status errors.
+- Anything that starts something — `app.New`/`Run` with a socket, `listen`, a real fsnotify watcher, the reconciler on a real watcher — goes into a file with `//go:build integration` (`make test-integration`, also run in CI). golangci-lint builds with that tag, so these files are linted.
 
 ## 8. Fuzzing
 
@@ -96,7 +98,7 @@ Commit seed inputs under `testdata/fuzz/`.
 
 ## 9. Coverage and running
 
-- `make test` runs `go test -race -count=1 -timeout=10m -cover ./...`; narrow it with `GO_PKGS=./internal/storage/...`.
+- `make test` runs the unit tests: `go test -race -count=1 -timeout=10m -cover ./...`; narrow it with `GO_PKGS=./internal/storage/...`. `make test-integration` adds `-tags integration`.
 - `make cover` writes `coverage.txt` and an HTML report `coverage.html`.
 - Target: ≥ 80% statements in `internal/`. Coverage is a smell detector, not a goal. A test that only executes lines without asserting behaviour is a review finding.
 - One test: `go test -race -count=1 -run 'TestStore_Load/backup_newer_than_primary' ./internal/storage/`.
