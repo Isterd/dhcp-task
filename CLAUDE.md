@@ -31,6 +31,7 @@ client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclien
 api/proto/              buf v2 module: dnsmgr/v1/dns.proto (API); go:generate in generate.go
 config/proto/           buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config
 gen/                    generated code (gen/proto, gen/config) — committed, never edited by hand
+docs/gen/               generated API and config reference (protoc-gen-doc) — committed, never edited by hand
 internal/dns/           domain: Server, State, errors, Service (List/Add/Remove)
 internal/resolvconf/    pure lossless parser/renderer
 internal/fsutil/atomicwrite/  atomic replace + in-place fallback
@@ -38,7 +39,7 @@ internal/resolvfile/    resolv.conf I/O, implements dns.ResolvFile: read + parse
 internal/storage/       state store: primary + backup, checksum, generation, recovery
 internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+ watchertest helper)
 internal/reconciler/    external-change detection, drift policy report|enforce, backoff
-internal/handlers/       dns/ (read.go, write.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/
+internal/handlers/      dns/ (read.go, write.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/
 configs/ systemd/ docs/
 ```
 
@@ -48,9 +49,9 @@ configs/ systemd/ docs/
 |---|---|
 | `make check` | the gate before every commit: gogen-check, lint, test, build |
 | `make check-fast` | lint + test (used by the Stop hook) |
-| `make check-deps` | check that the tools are in `PATH`: go, golangci-lint, buf, protoc-gen-go, protoc-gen-go-grpc, mockery, jq |
-| `make gogen` | `go generate ./...` (buf, mockery) |
-| `make gogen-check` | `gogen`, then `git diff --exit-code` on `gen/` and `mock_*_test.go`: regenerated code must be staged |
+| `make check-deps` | check that the tools are in `PATH`: go, golangci-lint, buf, protoc-gen-go, protoc-gen-go-grpc, protoc-gen-doc, mockery, jq |
+| `make gogen` | `go generate ./...` (buf: Go code and the `docs/gen/` reference, mockery) |
+| `make gogen-check` | `gogen`, then `git diff --exit-code` on `gen/`, `docs/gen/` and `mock_*_test.go`: regenerated code must be staged |
 | `make test` / `make lint` / `make fmts` / `make build` | the usual; lint = golangci-lint + buf lint + shellcheck; `GO_PKGS=./internal/x/...` narrows |
 | `make cover` | tests with `coverage.txt` + `coverage.html` |
 | `make gomod` / `make clean-gen` | `go mod tidy` / delete `gen/` |

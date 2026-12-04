@@ -10,6 +10,8 @@ dnsctl remove ADDRESS...
 
 `add` и `remove` атомарны: применяются все адреса или ни один. `add` дописывает в конец в порядке аргументов. Ответ — итоговое состояние, как у `list`.
 
+`dnsctl` вызывает gRPC API `dnsmgrd`; поля ответа (`DnsState`), коды ошибок и `ErrorReason` — в сгенерированном [справочнике API](gen/proto/dnsmgr_api.md).
+
 ```
 $ dnsctl list
 Status:           DRIFTED

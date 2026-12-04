@@ -15,3 +15,8 @@ plugins:
   - local: protoc-gen-go-grpc
     out: ../../gen/proto
     opt: paths=source_relative
+  # API reference from the proto comments, built-in markdown template.
+  - local: protoc-gen-doc
+    out: ../../docs/gen/proto
+    opt: markdown,dnsmgr_api.md
+    strategy: all

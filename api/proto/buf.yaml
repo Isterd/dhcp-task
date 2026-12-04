@@ -6,6 +6,12 @@ deps:
 lint:
   use:
     - STANDARD
+  # ErrorReason values carry no ERROR_REASON_ prefix: ErrorInfo.reason is a
+  # bare UPPER_SNAKE_CASE identifier (AIP-193). Kept here rather than as
+  # inline buf:lint:ignore comments, which would leak into the generated docs.
+  ignore_only:
+    ENUM_VALUE_PREFIX:
+      - dnsmgr/v1/dns.proto
 breaking:
   use:
     - FILE

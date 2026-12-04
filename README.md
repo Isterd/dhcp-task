@@ -5,7 +5,7 @@
 
 ## Сборка
 
-Нужны Go (версия — в `go.mod`, тулчейн скачивается автоматически) и в `PATH`: golangci-lint v2, buf, protoc-gen-go, protoc-gen-go-grpc, mockery v3, jq, по желанию shellcheck. Версии, с которыми работает CI, — в `.github/workflows/ci.yml`.
+Нужны Go (версия — в `go.mod`, тулчейн скачивается автоматически) и в `PATH`: golangci-lint v2, buf, protoc-gen-go, protoc-gen-go-grpc, protoc-gen-doc, mockery v3, jq, по желанию shellcheck. Версии, с которыми работает CI, — в `.github/workflows/ci.yml`.
 
 ```bash
 make check-deps  # проверить, что инструменты установлены
@@ -19,6 +19,7 @@ make help    # все таргеты
 - [Архитектура](docs/architecture.md) — пакеты, поток записи, хранение, внешние изменения.
 - [Конфигурация и эксплуатация](docs/configuration.md) — ключи конфига, systemd, health, восстановление.
 - [CLI `dnsctl`](docs/cli.md) — команды, вывод, ошибки и коды выхода.
+- [Справочник gRPC API](docs/gen/proto/dnsmgr_api.md) и [справочник конфига](docs/gen/config/dnsmgr_config.md) — генерируются из комментариев proto (`make gogen`).
 - [Сценарии отказов](docs/failure-scenarios.md) — ручная проверка на `make run-local`.
 - [Спека 0001](docs/specs/0001-dns-management/README.md) — требования REQ-N и принятые решения.
 

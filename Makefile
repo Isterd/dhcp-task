@@ -16,7 +16,7 @@ help: #@makehelp Show this help
 
 .PHONY: check-deps
 check-deps: #@makehelp Check that required tools are installed
-	@for t in go golangci-lint buf protoc-gen-go protoc-gen-go-grpc mockery jq; do \
+	@for t in go golangci-lint buf protoc-gen-go protoc-gen-go-grpc protoc-gen-doc mockery jq; do \
 		command -v $$t >/dev/null 2>&1 || { echo "$$t is required but not installed"; exit 1; }; \
 	done
 
@@ -54,15 +54,16 @@ cover: #@makehelp Run tests and produce coverage.html
 	@echo "⇒ See detailed report in coverage.html"
 
 .PHONY: gogen
-gogen: #@makehelp Run go generate (buf, mockery)
+gogen: #@makehelp Run go generate (buf: Go code and docs/gen, mockery)
 	@echo "⇒ Generate code"
 	go generate $(GO_PKGS)
 	@echo "⇒ OK"
 
 .PHONY: gogen-check
-gogen-check: gogen #@makehelp Fail if generated code is not committed/staged
+gogen-check: gogen #@makehelp Fail if generated code and docs are not committed/staged
 	@echo "⇒ Check generated code"
-	@git diff --exit-code -- gen/ '*mock_*_test.go' || { echo "generated code is out of date, run 'make gogen'"; exit 1; }
+	@git diff --exit-code -- gen/ docs/gen/ '*mock_*_test.go' || { echo "generated code is out of date, run 'make gogen'"; exit 1; }
+	@test -z "$$(git ls-files --others --exclude-standard -- gen/ docs/gen/)" || { echo "new generated files are not staged, run 'git add gen docs/gen'"; exit 1; }
 	@echo "⇒ OK"
 
 .PHONY: clean-gen

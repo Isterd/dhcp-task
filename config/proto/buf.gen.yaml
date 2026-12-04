@@ -12,3 +12,8 @@ plugins:
   - local: protoc-gen-go
     out: ../../gen/config
     opt: paths=source_relative
+  # Config reference from the proto comments, built-in markdown template.
+  - local: protoc-gen-doc
+    out: ../../docs/gen/config
+    opt: markdown,dnsmgr_config.md
+    strategy: all

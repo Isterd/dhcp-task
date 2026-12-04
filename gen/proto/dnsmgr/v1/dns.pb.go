@@ -97,29 +97,22 @@ const (
 	// Не задана.
 	ErrorReason_ERROR_REASON_UNSPECIFIED ErrorReason = 0
 	// Адрес уже есть в desired или повторён в запросе.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_SERVER_ALREADY_EXISTS ErrorReason = 1
 	// Адреса нет в desired.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_SERVER_NOT_FOUND ErrorReason = 2
 	// Итоговый список длиннее max_servers.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_TOO_MANY_SERVERS ErrorReason = 3
 	// Резервная копия недоступна; запись отклонена или откатана
 	// компенсирующей записью.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_BACKUP_UNAVAILABLE ErrorReason = 4
 	// resolv.conf — симлинк, им управляет другая подсистема.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_RESOLV_CONF_UNMANAGED ErrorReason = 5
 	// Состояние сохранено, но применить его к resolv.conf не удалось;
 	// сервис повторит попытку. ErrorInfo.metadata["generation"] —
 	// номер сохранённой версии.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_APPLY_FAILED ErrorReason = 6
 	// Копии состояния разошлись и не удалось их выровнять;
 	// запись заблокирована до перезапуска сервиса.
-	// buf:lint:ignore ENUM_VALUE_PREFIX
 	ErrorReason_STATE_CORRUPTED ErrorReason = 7
 )
 
