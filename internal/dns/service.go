@@ -28,7 +28,6 @@ func (e *ApplyError) Error() string {
 
 func (e *ApplyError) Unwrap() []error { return []error{ErrApply, e.Err} }
 
-// Config of the service.
 type Config struct {
 	MaxServers     int
 	BackupRequired bool
@@ -55,7 +54,6 @@ type Service struct {
 	corrupted    bool
 }
 
-// New returns a Service starting from the loaded state.
 func New(
 	cfg Config,
 	state State,
@@ -197,7 +195,6 @@ func (s *Service) Add(ctx context.Context, raw []string) (Observation, error) {
 	})
 }
 
-// Remove deletes servers from desired.
 func (s *Service) Remove(ctx context.Context, raw []string) (Observation, error) {
 	return s.write(ctx, raw, func(cur, req []netip.Addr) ([]netip.Addr, error) {
 		for i, a := range req {

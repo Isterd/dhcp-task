@@ -7,13 +7,10 @@ import (
 	"net/netip"
 )
 
-// MaxSize bounds the input of Parse.
 const MaxSize = 1 << 20
 
-// ErrTooLarge is returned for input over MaxSize.
 var ErrTooLarge = errors.New("resolv.conf exceeds the size limit")
 
-// Reasons in Malformed.
 const (
 	ReasonNoAddress      = "no address"
 	ReasonCarriageReturn = "carriage return in value (CRLF line), glibc ignores it"
@@ -113,7 +110,6 @@ func (f *File) Nameservers() []netip.Addr {
 	return out
 }
 
-// Malformed returns the nameserver lines resolvers ignore.
 func (f *File) Malformed() []Malformed {
 	var out []Malformed
 
@@ -166,7 +162,6 @@ func (f *File) WithNameservers(addrs []netip.Addr) *File {
 	return out
 }
 
-// Render returns the file's bytes.
 func (f *File) Render() []byte {
 	n := 0
 	for _, l := range f.lines {

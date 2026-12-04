@@ -8,10 +8,8 @@ import (
 	"time"
 )
 
-// SyncStatus is how resolv.conf relates to desired.
 type SyncStatus int
 
-// Sync statuses.
 const (
 	StatusUnknown SyncStatus = iota
 	StatusInSync
@@ -34,7 +32,6 @@ func (s SyncStatus) String() string {
 	return "UNKNOWN"
 }
 
-// Observation is the result of one look at resolv.conf.
 type Observation struct {
 	Desired State
 	Applied []netip.Addr

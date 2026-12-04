@@ -16,7 +16,6 @@ import (
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 )
 
-// State is what dnsmgrd reports for list, add and remove.
 type State struct {
 	Desired              []string  `json:"desired"`
 	Applied              []string  `json:"applied"`
@@ -27,7 +26,6 @@ type State struct {
 	ObservedAt           time.Time `json:"observed_at,omitzero"`
 }
 
-// Status values of State.Status.
 const (
 	StatusInSync    = "IN_SYNC"
 	StatusDrifted   = "DRIFTED"
@@ -48,13 +46,11 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-// Client calls dnsmgrd.
 type Client struct {
 	read  dnsmgrv1.DnsReadServiceClient
 	write dnsmgrv1.DnsWriteServiceClient
 }
 
-// New returns a Client on conn.
 func New(conn grpc.ClientConnInterface) *Client {
 	return &Client{
 		read:  dnsmgrv1.NewDnsReadServiceClient(conn),
@@ -62,7 +58,6 @@ func New(conn grpc.ClientConnInterface) *Client {
 	}
 }
 
-// List returns the current state.
 func (c *Client) List(ctx context.Context) (State, error) {
 	r, err := c.read.ListServers(ctx, &dnsmgrv1.ListServersRequest{})
 	if err != nil {
@@ -80,7 +75,6 @@ func (c *Client) List(ctx context.Context) (State, error) {
 	), nil
 }
 
-// Add appends servers.
 func (c *Client) Add(ctx context.Context, servers []string) (State, error) {
 	r, err := c.write.AddServers(ctx, &dnsmgrv1.AddServersRequest{Servers: toProto(servers)})
 	if err != nil {
@@ -98,7 +92,6 @@ func (c *Client) Add(ctx context.Context, servers []string) (State, error) {
 	), nil
 }
 
-// Remove deletes servers.
 func (c *Client) Remove(ctx context.Context, servers []string) (State, error) {
 	r, err := c.write.RemoveServers(ctx, &dnsmgrv1.RemoveServersRequest{Servers: toProto(servers)})
 	if err != nil {
@@ -141,7 +134,6 @@ func decode(err error) error {
 	return e
 }
 
-// AsError returns the decoded call error, if err is one.
 func AsError(err error) (*Error, bool) {
 	return errors.AsType[*Error](err)
 }

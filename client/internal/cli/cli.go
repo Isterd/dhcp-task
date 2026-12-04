@@ -44,7 +44,6 @@ var errTimeout = errors.New("--timeout must be positive")
 // Dial connects to target ("unix:///path" or "host:port").
 type Dial func(target string) (*grpc.ClientConn, error)
 
-// GRPCDial is the production Dial.
 func GRPCDial(target string) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -69,7 +68,6 @@ type options struct {
 	out     io.Writer
 }
 
-// Run executes dnsctl with args and returns the exit code.
 func Run(args []string, out, errOut io.Writer, dial Dial) int {
 	o := &options{dial: dial, out: out}
 	root := &cobra.Command{

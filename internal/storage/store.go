@@ -40,7 +40,6 @@ var (
 	errNoFreeName     = errors.New("no free name to set the copy aside")
 )
 
-// FS is the writer's FS plus reads and mkdir.
 type FS interface {
 	atomicwrite.FS
 	Open(name string) (fs.File, error)
@@ -49,7 +48,6 @@ type FS interface {
 	MkdirAll(name string, perm fs.FileMode) error
 }
 
-// Config locates the two copies.
 type Config struct {
 	NodeID   string
 	StateDir string
@@ -69,18 +67,14 @@ type Store struct {
 	log  *slog.Logger
 }
 
-// New returns a Store; fsys is atomicwrite.OS{} in production.
 func New(cfg Config, fsys FS, now func() time.Time, log *slog.Logger) *Store {
 	return &Store{cfg: cfg, fsys: fsys, w: atomicwrite.New(fsys), now: now, log: log}
 }
 
-// PrimaryPath is the primary copy's path.
 func (s *Store) PrimaryPath() string { return filepath.Join(s.cfg.StateDir, stateFile) }
 
-// BackupPath is the backup copy's path.
 func (s *Store) BackupPath() string { return filepath.Join(s.backupSub(), stateFile) }
 
-// BackupAvailable reports whether the backup can be written now.
 func (s *Store) BackupAvailable(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("check backup: %w", err)

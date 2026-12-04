@@ -26,16 +26,13 @@ var (
 	errUnknownPolicy = errors.New("unknown drift policy")
 )
 
-// Policy is the drift_policy.
 type Policy string
 
-// Drift policies.
 const (
 	PolicyReport  Policy = "report"
 	PolicyEnforce Policy = "enforce"
 )
 
-// Service is what the reconciler needs from dns.Service.
 type Service interface {
 	Observe(ctx context.Context) (dns.Observation, error)
 	// Reapply re-checks under the write lock and writes only if still needed.
@@ -44,18 +41,15 @@ type Service interface {
 	CheckWrites(ctx context.Context) error
 }
 
-// Health receives the write health.
 type Health interface {
 	SetWriteServing(serving bool)
 }
 
-// Config of the reconciler; CheckInterval is rescan_interval.
 type Config struct {
 	Policy        Policy
 	CheckInterval time.Duration
 }
 
-// Reconciler runs the drift loop.
 type Reconciler struct {
 	cfg     Config
 	svc     Service
@@ -65,7 +59,6 @@ type Reconciler struct {
 	log     *slog.Logger
 }
 
-// New returns a Reconciler fed by the watcher's signals.
 func New(
 	cfg Config,
 	svc Service,

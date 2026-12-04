@@ -13,7 +13,6 @@ import (
 
 const filePerm = 0o644
 
-// Content renders a resolv.conf with a search line and servers.
 func Content(t *testing.T, servers ...string) []byte {
 	t.Helper()
 
@@ -91,7 +90,6 @@ func NoDNS(t *testing.T, content []byte) []byte {
 	return withNameservers(t, []byte("search corp.example\n"), f.Nameservers())
 }
 
-// WipeDNS drops all nameserver lines.
 func WipeDNS(t *testing.T, content []byte) []byte {
 	t.Helper()
 

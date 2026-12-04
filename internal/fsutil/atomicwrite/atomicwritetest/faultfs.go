@@ -8,10 +8,8 @@ import (
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 )
 
-// Op names an operation FaultFS can fail.
 type Op string
 
-// Operations FaultFS can fail.
 const (
 	OpCreateTemp Op = "CreateTemp"
 	OpOpenFile   Op = "OpenFile"
@@ -33,7 +31,6 @@ const (
 	OpClose      Op = "Close"
 )
 
-// Base is what FaultFS wraps; atomicwrite.OS implements it.
 type Base interface {
 	atomicwrite.FS
 	Open(name string) (fs.File, error)
@@ -44,7 +41,6 @@ type Base interface {
 	OpenRead(name string, flag int) (fs.File, error)
 }
 
-// Owner is the uid and gid of a Chown call.
 type Owner struct {
 	UID, GID int
 }
@@ -71,7 +67,6 @@ type FaultFS struct {
 	readFlags  []int
 }
 
-// New wraps base.
 func New(base Base) *FaultFS {
 	return &FaultFS{base: base, calls: map[Op]int{}}
 }
@@ -102,7 +97,6 @@ func (f *FaultFS) ShortWrite() *FaultFS {
 	return f
 }
 
-// Calls returns how many times op was called.
 func (f *FaultFS) Calls(op Op) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -110,7 +104,6 @@ func (f *FaultFS) Calls(op Op) int {
 	return f.calls[op]
 }
 
-// Chowns returns the arguments of every Chown call.
 func (f *FaultFS) Chowns() []Owner {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -118,7 +111,6 @@ func (f *FaultFS) Chowns() []Owner {
 	return append([]Owner(nil), f.chowns...)
 }
 
-// CreateTemp passes the call through unless a rule fails it.
 func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
 	if err := f.hit(OpCreateTemp, dir); err != nil {
 		return nil, err
@@ -132,7 +124,6 @@ func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
 	return &faultFile{File: file, fs: f}, nil
 }
 
-// OpenFile passes the call through unless a rule fails it.
 func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite.File, error) {
 	if err := f.hit(OpOpenFile, name); err != nil {
 		return nil, err
@@ -146,7 +137,6 @@ func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite
 	return &faultFile{File: file, fs: f}, nil
 }
 
-// Open passes the call through unless a rule fails it.
 func (f *FaultFS) Open(name string) (fs.File, error) {
 	if err := f.hit(OpOpen, name); err != nil {
 		return nil, err
@@ -160,7 +150,6 @@ func (f *FaultFS) Open(name string) (fs.File, error) {
 	return &faultReader{File: file, fs: f, name: name}, nil
 }
 
-// Lstat passes the call through unless a rule fails it.
 func (f *FaultFS) Lstat(name string) (fs.FileInfo, error) {
 	if err := f.hit(OpLstat, name); err != nil {
 		return nil, err
@@ -169,7 +158,6 @@ func (f *FaultFS) Lstat(name string) (fs.FileInfo, error) {
 	return f.base.Lstat(name)
 }
 
-// Stat passes the call through unless a rule fails it.
 func (f *FaultFS) Stat(name string) (fs.FileInfo, error) {
 	if err := f.hit(OpStat, name); err != nil {
 		return nil, err
@@ -178,7 +166,6 @@ func (f *FaultFS) Stat(name string) (fs.FileInfo, error) {
 	return f.base.Stat(name)
 }
 
-// Mkdir passes the call through unless a rule fails it.
 func (f *FaultFS) Mkdir(name string, perm fs.FileMode) error {
 	if err := f.hit(OpMkdir, name); err != nil {
 		return err
@@ -187,7 +174,6 @@ func (f *FaultFS) Mkdir(name string, perm fs.FileMode) error {
 	return f.base.Mkdir(name, perm)
 }
 
-// MkdirAll passes the call through unless a rule fails it.
 func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	if err := f.hit(OpMkdirAll, name); err != nil {
 		return err
@@ -196,7 +182,6 @@ func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 	return f.base.MkdirAll(name, perm)
 }
 
-// ReadFlags returns the flags of every OpenRead call.
 func (f *FaultFS) ReadFlags() []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -222,7 +207,6 @@ func (f *FaultFS) OpenRead(name string, flag int) (fs.File, error) {
 	return &faultReader{File: file, fs: f, name: name}, nil
 }
 
-// Readlink passes the call through unless a rule fails it.
 func (f *FaultFS) Readlink(name string) (string, error) {
 	if err := f.hit(OpReadlink, name); err != nil {
 		return "", err
@@ -231,7 +215,6 @@ func (f *FaultFS) Readlink(name string) (string, error) {
 	return f.base.Readlink(name)
 }
 
-// Rename passes the call through unless a rule fails it.
 func (f *FaultFS) Rename(oldpath, newpath string) error {
 	if err := f.hit(OpRename, newpath); err != nil {
 		return err
@@ -240,7 +223,6 @@ func (f *FaultFS) Rename(oldpath, newpath string) error {
 	return f.base.Rename(oldpath, newpath)
 }
 
-// Remove passes the call through unless a rule fails it.
 func (f *FaultFS) Remove(name string) error {
 	if err := f.hit(OpRemove, name); err != nil {
 		return err
@@ -249,7 +231,6 @@ func (f *FaultFS) Remove(name string) error {
 	return f.base.Remove(name)
 }
 
-// ReadDir passes the call through unless a rule fails it.
 func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err := f.hit(OpReadDir, name); err != nil {
 		return nil, err
@@ -258,7 +239,6 @@ func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	return f.base.ReadDir(name)
 }
 
-// SyncDir passes the call through unless a rule fails it.
 func (f *FaultFS) SyncDir(dir string) error {
 	if err := f.hit(OpSyncDir, dir); err != nil {
 		return err

@@ -13,7 +13,6 @@ import (
 
 var errSourceClosed = errors.New("event source closed")
 
-// Source delivers fsnotify events; tests use a fake.
 type Source interface {
 	Add(dir string) error
 	Remove(dir string) error
@@ -22,7 +21,6 @@ type Source interface {
 	Close() error
 }
 
-// Config is what the watcher watches and how often.
 type Config struct {
 	// Path is the file; its directory is what gets watched.
 	Path     string
@@ -39,7 +37,6 @@ type Watcher struct {
 	signals   chan struct{}
 }
 
-// New returns a Watcher.
 func New(cfg Config, newSource func() (Source, error), log *slog.Logger) *Watcher {
 	cfg.Path = filepath.Clean(cfg.Path)
 

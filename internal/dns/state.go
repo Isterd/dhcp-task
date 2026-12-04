@@ -15,7 +15,6 @@ type State struct {
 	UpdatedAt  time.Time
 }
 
-// Clone returns a deep copy.
 func (s State) Clone() State {
 	s.Servers = slices.Clone(s.Servers)
 

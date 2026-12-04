@@ -21,7 +21,6 @@ import (
 
 const bufSize = 1 << 20
 
-// Failure is the error the fake server returns.
 type Failure struct {
 	Code       codes.Code
 	Reason     string
@@ -41,7 +40,6 @@ type Server struct {
 	got     []string
 }
 
-// Start serves s and returns a connection to it.
 func Start(t *testing.T, s *Server) *grpc.ClientConn {
 	t.Helper()
 
@@ -82,7 +80,6 @@ func (s *Server) Set(st dnsclient.State, f *Failure) {
 	s.failure = f
 }
 
-// Got returns the servers of the last write.
 func (s *Server) Got() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,7 +87,6 @@ func (s *Server) Got() []string {
 	return s.got
 }
 
-// ListServers implements DnsReadServiceServer.
 func (s *Server) ListServers(
 	context.Context,
 	*dnsmgrv1.ListServersRequest,
@@ -111,7 +107,6 @@ func (s *Server) ListServers(
 	}, nil
 }
 
-// AddServers implements DnsWriteServiceServer.
 func (s *Server) AddServers(
 	_ context.Context,
 	r *dnsmgrv1.AddServersRequest,
@@ -132,7 +127,6 @@ func (s *Server) AddServers(
 	}, nil
 }
 
-// RemoveServers implements DnsWriteServiceServer.
 func (s *Server) RemoveServers(
 	_ context.Context,
 	r *dnsmgrv1.RemoveServersRequest,

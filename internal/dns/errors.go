@@ -2,7 +2,6 @@ package dns
 
 import "errors"
 
-// Domain errors; internal/handlers/grpc maps them to API codes.
 var (
 	ErrNoServers           = errors.New("no servers in the request")
 	ErrServerAlreadyExists = errors.New("server already exists")

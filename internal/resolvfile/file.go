@@ -15,10 +15,8 @@ import (
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 )
 
-// Mode is how Apply writes the file.
 type Mode string
 
-// Apply modes, as in the apply_mode config key.
 const (
 	// ModeAuto falls back to an in-place write for a bind-mounted file.
 	ModeAuto    Mode = "auto"
@@ -26,7 +24,6 @@ const (
 	ModeInPlace Mode = "inplace"
 )
 
-// MaxSize bounds what Read accepts.
 const (
 	MaxSize     = 1 << 20
 	newFilePerm = 0o644
@@ -38,7 +35,6 @@ type Fingerprint string
 // Absent is the fingerprint of a missing file.
 const Absent Fingerprint = "absent"
 
-// Errors of Read, Apply and New.
 var (
 	ErrSymlink     = errors.New("resolv.conf is a symlink")
 	ErrNotRegular  = errors.New("resolv.conf is not a regular file")
@@ -46,21 +42,18 @@ var (
 	ErrUnknownMode = errors.New("unknown apply mode")
 )
 
-// Of returns the fingerprint of content.
 func Of(content []byte) Fingerprint {
 	sum := sha256.Sum256(content)
 
 	return Fingerprint("sha256:" + hex.EncodeToString(sum[:]))
 }
 
-// FS is the writer's FS plus reads.
 type FS interface {
 	atomicwrite.FS
 	OpenRead(name string, flag int) (fs.File, error)
 	Readlink(name string) (string, error)
 }
 
-// Snapshot is the file at one moment.
 type Snapshot struct {
 	// Exists is false for no file or a dangling symlink.
 	Exists      bool
@@ -81,7 +74,6 @@ type File struct {
 	warnOnce sync.Once
 }
 
-// New returns a File for path.
 func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 	switch mode {
 	case ModeAuto, ModeRename, ModeInPlace:
@@ -92,7 +84,6 @@ func New(path string, mode Mode, fsys FS, log *slog.Logger) (*File, error) {
 	return &File{path: path, mode: mode, fsys: fsys, w: atomicwrite.New(fsys), log: log}, nil
 }
 
-// Path is the managed path.
 func (f *File) Path() string { return f.path }
 
 // Read keeps Symlink and Target in the snapshot it returns with an error,

@@ -13,12 +13,10 @@ import (
 
 const tempSuffix = ".tmp"
 
-// Writer writes files through an FS.
 type Writer struct {
 	fsys FS
 }
 
-// New returns a Writer on fsys.
 func New(fsys FS) *Writer {
 	return &Writer{fsys: fsys}
 }
@@ -137,7 +135,6 @@ func (w *Writer) RemoveStale(path string) ([]string, error) {
 	return removed, nil
 }
 
-// TempPattern is the os.CreateTemp pattern Replace uses.
 func TempPattern(base string) string {
 	return "." + base + ".*" + tempSuffix
 }

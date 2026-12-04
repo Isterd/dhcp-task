@@ -161,6 +161,11 @@ linters:
       - linters:
           - revive
         text: "package-comments"
+      # Comments only where non-obvious (go-code-style §7): godoc that restates
+      # the signature is noise.
+      - linters:
+          - revive
+        text: "^exported: "
       # Thin adapters over os and the fault-injecting test double pass errors
       # through unchanged; callers wrap them with the action and the path.
       # Paths come from config, so G304 (file inclusion via variable) is moot.
