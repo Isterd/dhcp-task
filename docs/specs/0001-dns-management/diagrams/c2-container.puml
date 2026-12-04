@@ -6,7 +6,7 @@ Person(operator, "Оператор СХД")
 Container(dnsctl, "dnsctl", "Go, cobra", "Вывод table/json, коды выхода; client/internal/dnsclient")
 
 System_Boundary(srv, "dnsmgrd") {
-  Container(api, "gRPC API", "internal/handlers/grpc", "DnsReadService, DnsWriteService, health; protovalidate; единый маппинг ошибок")
+  Container(api, "gRPC API", "internal/handlers/{dns,errmap,health}", "DnsReadService, DnsWriteService, health; protovalidate; единый маппинг ошибок")
   Container(service, "dns.Service", "internal/dns", "List / Add / Remove / Observe / Reapply; один мьютекс на запись")
   Container(store, "State store", "internal/storage", "primary + backup, checksum, generation, recovery, компенсация")
   Container(resolvfile, "resolvfile", "internal/resolvfile + resolvconf", "Lstat, lossless parse/render, apply_mode, хэш")

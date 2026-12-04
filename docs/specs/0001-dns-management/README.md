@@ -53,7 +53,7 @@
   - шаги записи выполняются в порядке «Потока записи»; при ошибке persist in-memory состояние и файл не меняются;
   - ответ write-метода содержит итоговое состояние (как у `ListServers`);
   - две параллельные записи сериализуются, итог содержит обе.
-- Проверка: `internal/dns` `TestService_Add`, `TestService_Remove`, `TestService_Add_writeOrder` (записывающий fake: проверки → precheck → save → apply), `TestService_Add_persistFails`, `TestService_concurrentWrites`; `internal/handlers/grpc` `TestWriteHandler_AddRemove`; `client/internal/cli` `TestCLI_addRemove`.
+- Проверка: `internal/dns` `TestService_Add`, `TestService_Remove`, `TestService_Add_writeOrder` (записывающий fake: проверки → precheck → save → apply), `TestService_Add_persistFails`, `TestService_concurrentWrites`; `internal/handlers/dns` `TestWriteService_AddRemove`; `internal/handlers/errmap` `TestToStatus_reasons`; `client/internal/cli` `TestCLI_addRemove`.
 
 ### REQ-2. GET не показывает устаревшие данные
 `ListServers` на каждый вызов перечитывает `resolv.conf` (без кеша) и возвращает: `desired`, `applied`, `status` (`IN_SYNC` / `DRIFTED` / `UNKNOWN` / `UNMANAGED` — Q1), `status_reason`, `generation`, `last_external_change_at`, `observed_at`.
@@ -62,7 +62,7 @@
   - статус вычисляется по таблице «Поток чтения», в порядке приоритета, для каждой строки таблицы есть тест;
   - больше 3 `nameserver` в файле → `DRIFTED`, причина называет игнорируемые glibc адреса, даже если первые 3 совпадают;
   - файла нет / не читается → `UNKNOWN` с причиной, RPC не падает.
-- Проверка: `internal/dns` `TestService_List` (таблица статусов); `internal/handlers/grpc` `TestReadHandler_List`.
+- Проверка: `internal/dns` `TestService_List` (таблица статусов); `internal/handlers/dns` `TestReadService_List`.
 
 ### REQ-3. Детект внешних изменений
 Изменение `resolv.conf`, сделанное не сервисом, обнаруживается (отпечаток ≠ `ourHash` и ≠ `seenHash`), фиксируется (`last_external_change_at`; в лог — nameserver'ы до и после) и логируется на уровне `Info`. Это касается и изменений, которые не трогают `nameserver` (статус тогда остаётся `IN_SYNC`), и удаления файла (причина «файл удалён»).
@@ -85,7 +85,7 @@
   - перед каждым reapply статус перепроверяется под мьютексом: симлинк, появившийся во время ожидания backoff, не перезаписывается;
   - пока `generation = 0` (desired не задан), `enforce` ничего не применяет;
   - на старте при `generation > 0` и дрейфе desired применяется один раз при любой политике (Q7); при `report` дальше файл не трогается.
-- Проверка: `cmd/dnsmgrd` `TestApp_startWithDrift`; `internal/reconciler` `TestReconciler_report`, `TestReconciler_enforce` (по режимам), `TestReconciler_enforceBackoff` (+ `identical_content`), `TestReconciler_symlinkDuringBackoff`, `TestReconciler_generationZero` (synctest).
+- Проверка: `cmd/dnsmgrd/internal/app` `TestApp_startWithDrift`; `internal/reconciler` `TestReconciler_report`, `TestReconciler_enforce` (по режимам), `TestReconciler_enforceBackoff` (+ `identical_content`), `TestReconciler_symlinkDuringBackoff`, `TestReconciler_generationZero` (synctest).
 
 ### REQ-5. Отказ системного диска
 Состояние хранится в двух копиях: primary и backup. Клиент получает OK только после записи обеих. На старте читаются обе, выбирается валидная копия с наибольшим `generation`, вторая восстанавливается из неё; невалидная копия сохраняется как `state.json.corrupt-<unix-ts>`. Формат и протокол — скилл `fs-durability` §3–§5.
@@ -115,7 +115,7 @@ Systemd-юнит стартует и при отсутствующем ката�
   - компенсация: primary содержит прежние серверы с `generation = N + 2`, рестарт не воскрешает отклонённое изменение, следующая успешная запись получает `N + 3`;
   - после `STATE_CORRUPTED` любая запись → `STATE_CORRUPTED`, даже если backup вернулся;
   - `required: false` → OK, `Warn`, write health `SERVING`; после возврата backup копия выровнена.
-- Проверка: `internal/storage` `TestStore_Save_backupFails`, `TestStore_Save_compensationFails`, `TestStore_Available`, `TestStore_HealBackup`; `internal/dns` `TestService_Add_backupUnavailable`, `TestService_Add_afterStateCorrupted`; `internal/handlers/grpc` `TestHealth_write`.
+- Проверка: `internal/storage` `TestStore_Save_backupFails`, `TestStore_Save_compensationFails`, `TestStore_Available`, `TestStore_HealBackup`; `internal/dns` `TestService_Add_backupUnavailable`, `TestService_Add_afterStateCorrupted`; `internal/handlers/health` `TestHealth_write`; `internal/handlers/dns` `TestWriteService_healthAfterFailure`; `cmd/dnsmgrd/internal/app` `TestApp_loadFails`.
 
 ### REQ-7. Бережная правка resolv.conf
 Сервис меняет только блок `nameserver`: новые строки ставятся на место первой существующей `nameserver`, остальные `nameserver` удаляются; если их не было — дописываются в конец. Все прочие строки (`search`, `domain`, `options`, комментарии, пустые строки, CRLF, отсутствие финального `\n`) сохраняются байт в байт. Права и владелец существующего файла сохраняются; новый файл создаётся с `0644`.
@@ -133,7 +133,7 @@ Systemd-юнит стартует и при отсутствующем ката�
   - `0.0.0.0`, `::`, `224.0.0.1`, `::ffff:1.2.3.4` → `InvalidArgument`;
   - `fe80::1%eth0` принимается, в лог `Warn`;
   - отказ protovalidate (формат) и отказ домена (`netip`) дают одинаковый код `InvalidArgument` с `BadRequest.FieldViolation` на `servers[i].address`.
-- Проверка: `internal/dns` `TestParseServer`, `TestService_Add_limits`; `internal/handlers/grpc` `TestValidation`.
+- Проверка: `internal/dns` `TestParseServer`, `TestService_Add_limits`; `cmd/dnsmgrd/internal/grpc` `TestValidation`.
 
 ### REQ-9. Чужой владелец файла
 Если `resolv.conf` — симлинк (`os.Lstat`), файлом владеет другая подсистема (systemd-resolved, resolvconf, NetworkManager). Сервис в него не пишет:
@@ -168,7 +168,7 @@ Systemd-юнит стартует и при отсутствующем ката�
   - пустые state- и backup-каталоги, bootstrap выключен → `generation = 0`, статус `UNKNOWN` «желаемый список не задан», файл не тронут;
   - bootstrap включён, файл `nameserver a\n# c\nnameserver b\n` → desired `[a, b]`, `generation = 1`, файл байт в байт тот же, статус `IN_SYNC`;
   - bootstrap, пустой файл → `generation = 0`; bootstrap, 4 сервера → 3 импортированы, файл не изменён.
-- Проверка: `internal/dns` `TestService_Bootstrap` (таблица); `cmd/dnsmgrd` `TestApp_bootstrap` (`t.TempDir()`).
+- Проверка: `internal/dns` `TestService_Bootstrap` (таблица); `cmd/dnsmgrd/internal/app` `TestApp_bootstrap` (`t.TempDir()`).
 
 ### REQ-12. Конфигурация и эксплуатация
 - Конфиг описан в proto (`config/proto/dnsmgr/config/v1/config.proto`, отдельный buf-модуль), загружается YAML → JSON → `protojson` (неизвестные поля — ошибка) → `protovalidate`; невалидный конфиг — отказ старта с понятной ошибкой. Дефолты задаются в одном месте.
@@ -178,7 +178,7 @@ Systemd-юнит стартует и при отсутствующем ката�
 - Второй экземпляр с тем же `state_dir` не стартует (`flock`).
 - `SIGTERM`/`SIGINT` → graceful stop с таймаутом 10 с. Начатый протокол записи (с шага persist) доводится до конца независимо от отмены контекста клиента или сигнала (`context.WithoutCancel`); клиент при этом может получить `DEADLINE_EXCEEDED` с неизвестным исходом. «Рваных» файлов и `*.tmp` нет.
 - Systemd-юнит стартует при отсутствующем каталоге backup.
-- Проверка: `cmd/dnsmgrd` `TestLoadConfig_*` (golden-конфиги, дефолты, ошибки), `TestApp_shutdown`, `TestApp_singleInstance`; `internal/dns` `TestService_Add_ctxCancelledMidWrite`; `internal/handlers/grpc` `TestHealth_*`, `TestReflection_disabled`.
+- Проверка: `cmd/dnsmgrd/internal/config` `TestLoadConfig_*` (golden-конфиги, дефолты, ошибки), `TestDefaults`; `cmd/dnsmgrd/internal/cli` `TestRootCmd_*`; `cmd/dnsmgrd/internal/app` `TestApp_shutdown`, `TestApp_singleInstance`, `TestApp_failsAfterListen`, `TestApp_startupCleanup`; `cmd/dnsmgrd/internal/grpc` `TestListen`, `TestReflection_disabled`; `internal/dns` `TestService_Add_ctxCancelledMidWrite`; `internal/handlers/health` `TestHealth_*`.
 
 ### REQ-13. UX CLI
 - `dnsctl list [-o table|json]` показывает desired, applied, статус. При `DRIFTED` — заметное предупреждение с причиной и временем внешнего изменения. При `UNMANAGED` — подсказка о вероятном владельце файла.
@@ -214,8 +214,8 @@ Systemd-юнит стартует и при отсутствующем ката�
 | `internal/storage` | `Store`: `Load`, `Save` (возвращает фактически записанный `State`), `BackupAvailable`, `HealBackup`; primary + backup, checksum, recovery, компенсация |
 | `internal/watcher` | fsnotify на каталог, фильтр по имени, debounce, rescan; сигнал «файл мог измениться» в канал ёмкостью 1 |
 | `internal/reconciler` | по сигналу вызывает `Service.Observe`; политика `report`/`enforce`, backoff, повтор неудачного apply; периодическая проверка и выравнивание backup, обновление write health |
-| `internal/handlers/grpc` | `DnsReadService`, `DnsWriteService`, health, единый маппинг ошибок, интерсепторы |
-| `cmd/dnsmgrd` | конфиг, `flock`, сборка зависимостей (`app.go`), слушатели, сигналы, жизненный цикл через `errgroup` |
+| `internal/handlers/{dns,errmap,health}` | `DnsReadService`, `DnsWriteService`; единый маппинг ошибок; health |
+| `cmd/dnsmgrd/internal/{cli,config,app,grpc}` | флаги и сигналы; загрузка конфига и встроенные дефолты; `flock`, сборка зависимостей, жизненный цикл через `errgroup`; слушатели, интерсепторы, gRPC-сервер |
 | `client/` | `dnsctl`: `internal/cli` (cobra, вывод), `internal/dnsclient` (типизированный gRPC-клиент, ошибки по `ErrorReason`) |
 
 In-memory состояние `dns.Service` (под мьютексом): текущий `State`, `ourHash`, `seenHash`, `lastExternalChangeAt`, `applyPending` (последний apply не удался), `corrupted` (защёлка `STATE_CORRUPTED`).
@@ -326,7 +326,7 @@ message RemoveServersResponse { DnsState state = 1; }
 | не-IP, пустой список, unspecified / multicast / IPv4-mapped | protovalidate / `*InvalidServerError{Index}` (`errors.As`) | `InvalidArgument` | — (`BadRequest.FieldViolation` на `servers[i].address`) |
 | неизвестная ошибка | — | `Internal`, общее сообщение | — |
 
-Маппинг — одна функция в `internal/handlers/grpc`. Путь поля строит хендлер по `Index` из доменной ошибки (домен не знает имён proto-полей). Строка `InvalidServerError` добавляется в таблицу `go-code-style` §2 в том же коммите, что и маппинг (T-10).
+Маппинг — одна функция в `internal/handlers/errmap`. Путь поля строит хендлер по `Index` из доменной ошибки (домен не знает имён proto-полей). Строка `InvalidServerError` добавляется в таблицу `go-code-style` §2 в том же коммите, что и маппинг (T-10).
 
 ### Конфигурация
 
@@ -358,7 +358,7 @@ log:
 
 - Путь к конфигу — флаг `--config`, по умолчанию `/etc/dnsmgr/config.yaml`; файл обязателен.
 - Длительности — строки `google.protobuf.Duration` (`0.2s`). Права сокета — строка, чтобы YAML не превратил `0600` в десятичное число.
-- Дефолты — `cmd/dnsmgrd/internal/cli/default_config.yaml` (встроен в бинарник), файл пользователя накладывается на них по ключам; `configs/local.yaml` — для `make run-local`: всё в `./.local/`, `require_mountpoint: false`.
+- Дефолты — `cmd/dnsmgrd/internal/config/default_config.yaml` (встроен в бинарник), файл пользователя накладывается на них по ключам; `configs/local.yaml` — для `make run-local`: всё в `./.local/`, `require_mountpoint: false`.
 - Параметры backoff (1 с, ×2, 5 мин) — константы, не конфиг.
 
 ### systemd
@@ -565,6 +565,8 @@ log:
 | 2026-12-04 | `dnsctl --timeout` ≤ 0 — ошибка использования (код 2) | Иначе запрос отваливался бы мгновенно с сообщением «запись могла примениться» |
 | 2026-12-04 | Ответы `ListServers`/`AddServers`/`RemoveServers` — одно поле `DnsState state = 1` вместо семи продублированных полей (ломающее изменение, релиза не было) | Решение пользователя при рефакторинге: одна модель ответа, без дублирования в proto, хендлере и клиенте |
 | 2026-12-04 | Дефолты конфига — встроенный `default_config.yaml`; он и файл пользователя сливаются как YAML-карты, ключ без значения (null) берёт дефолт; `configs/config.yaml` удалён | Решение пользователя при рефакторинге: одно место дефолтов, без ручной починки `Duration` после `proto.Merge` |
+| 2026-12-04 | Пустая строка в конфиге берёт дефолт, как null; ключи принимаются и в lowerCamelCase (`maxServers`), один ключ в двух написаниях — ошибка | Так работало до перехода на слияние карт: у строковых полей proto3 нет признака «задано», `proto.Merge` их пропускал; protojson принимал JSON-имена |
+| 2026-12-04 | `dnsmgrd` на cobra: `-h` выходит с кодом 0, флаги только в форме `--config` (одинарный дефис не принимается), лишний позиционный аргумент — ошибка использования (код 2). Ошибки после загрузки конфига идут в настроенный логгер (`cannot start`, `stopped with an error`), до неё — строкой в stderr | Решение пользователя перейти на cobra; поведение — стандартное для cobra/pflag, проверено в `TestRootCmd_*` |
 | 2026-12-04 | Адаптер `internal/dnsfile` убран: `dns.ResolvFile` реализует `resolvfile.File` (чтение + разбор через `resolvconf`); `Fingerprint` и `Absent` объявлены один раз, в `internal/dns` | Решение пользователя при рефакторинге: один файл обслуживали четыре места, `Absent` был объявлен дважды |
 | 2026-12-02 | `debounce` ∈ (0, 10 с], `rescan_interval` ∈ [1 с, 1 ч] | Защита от опечаток в конфиге; спека диапазоны не задавала |
 | 2026-12-02 | Новый файл при записи на месте получает ровно `perm` (явный `chmod`) и `fsync` каталога | `OpenFile` применяет umask: при `UMask=0077` `resolv.conf` стал бы `0600` |
