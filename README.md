@@ -18,7 +18,7 @@ bin/dnsctl --socket .local/run/grpc.sock remove 8.8.8.8
 
 - [Обзор](docs/index.md)
 - [Сборка](docs/build.md) — инструменты, make-таргеты, генерация, тесты
-- [Запуск](docs/execution.md) — systemd, права, резервный диск, health, логи
+- [Запуск](docs/execution.md) — локальный стенд, примеры `dnsctl` и вызовов gRPC, health, логи, systemd
 - [Архитектура](docs/architecture.md) — компоненты, C4, потоки записи и чтения, хранение
 - [Конфигурация](docs/configuration.md) и [справочник конфига](docs/gen/config/dnsmgr_config.md)
 - [Справочник gRPC API](docs/gen/proto/dnsmgr_api.md)
