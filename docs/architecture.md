@@ -12,7 +12,7 @@
 ## Пакеты
 
 ```
-dnsctl (client/) ──gRPC──► internal/handlers/grpc ──► internal/dns.Service
+dnsctl (client/) ──gRPC──► internal/handlers/dns ──► internal/dns.Service
                                                          │        │
                                        internal/storage ◄┘        └► internal/dnsfile
                                        (primary + backup)               │
@@ -30,8 +30,10 @@ internal/watcher ──сигнал──► internal/reconciler ──► dns.S
 | `internal/dnsfile` | адаптер `resolvfile` + `resolvconf` к интерфейсу домена |
 | `internal/watcher` | fsnotify на каталог файла, debounce, периодический rescan |
 | `internal/reconciler` | реакция на изменения: `report` / `enforce` с backoff, повтор неудачного apply, write health |
-| `internal/handlers/grpc` | gRPC-хендлеры, единый маппинг ошибок, интерсепторы, health, reflection |
-| `cmd/dnsmgrd` | конфиг, `flock`, сборка зависимостей, слушатели, жизненный цикл |
+| `internal/handlers/dns` | gRPC-хендлеры: по файлу на сервис (`read.go`, `write.go`), преобразование в proto (`convert.go`) |
+| `internal/handlers/errmap` | единый маппинг доменных ошибок в gRPC-статус и `ErrorInfo` |
+| `internal/handlers/health` | health: чтение и запись по отдельности |
+| `cmd/dnsmgrd` | конфиг, `flock`, сборка зависимостей, слушатели, жизненный цикл; `internal/grpc` — сборка gRPC-сервера, интерсепторы, reflection |
 | `client/` | `dnsctl`: cobra-CLI и типизированный gRPC-клиент |
 
 ## Запись (`AddServers` / `RemoveServers`)

@@ -1,4 +1,4 @@
-package grpchandler
+package errmap
 
 import (
 	"context"
@@ -61,8 +61,8 @@ func clientMessage(reason dnsmgrv1.ErrorReason, err error) string {
 	return err.Error()
 }
 
-// toStatus is the single domain → gRPC error mapping; it logs the error once.
-func toStatus(ctx context.Context, log *slog.Logger, method string, err error) error {
+// ToStatus is the single domain → gRPC error mapping; it logs the error once.
+func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) error {
 	if inv, ok := errors.AsType[*dns.InvalidServerError](err); ok {
 		return invalidArgument(fmt.Sprintf("servers[%d].address", inv.Index), inv.Reason)
 	}
@@ -107,12 +107,22 @@ func toStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 	return status.Error(codes.Internal, "internal error")
 }
 
-func invalidArgument(field, description string) error {
+// BadRequest is InvalidArgument with field violations, the shape both
+// protovalidate and domain rejections take.
+func BadRequest(message string, violations ...*errdetails.BadRequest_FieldViolation) error {
 	return withDetails(
-		status.New(codes.InvalidArgument, field+": "+description),
-		&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{
-			{Field: field, Description: description},
-		}},
+		status.New(codes.InvalidArgument, message),
+		&errdetails.BadRequest{FieldViolations: violations},
+	)
+}
+
+func invalidArgument(field, description string) error {
+	return BadRequest(
+		field+": "+description,
+		&errdetails.BadRequest_FieldViolation{
+			Field:       field,
+			Description: description,
+		},
 	)
 }
 

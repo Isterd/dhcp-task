@@ -46,9 +46,10 @@ linters:
         # The file-system abstraction for fault injection returns its File.
         - github.com/yadro/dnsmgr/internal/fsutil/atomicwrite.File
     wrapcheck:
-      # status.Error/Errorf already produce the final gRPC error.
+      # status.Error/Errorf and errmap already produce the final gRPC error.
       ignore-package-globs:
         - google.golang.org/grpc/status
+        - github.com/yadro/dnsmgr/internal/handlers/errmap
     nlreturn:
       block-size: 2
     funlen:
@@ -101,12 +102,12 @@ linters:
           list-mode: lax
           files:
             - $all
-            - "!**/internal/handlers/grpc/**"
+            - "!**/internal/handlers/**"
             - "!**/client/internal/dnsclient/**"
             - "!**/cmd/dnsmgrd/**"
           deny:
             - pkg: github.com/yadro/dnsmgr/gen
-              desc: proto types live only in internal/handlers/grpc, client/internal/dnsclient and cmd/dnsmgrd (config)
+              desc: proto types live only in internal/handlers, client/internal/dnsclient and cmd/dnsmgrd
         # The domain knows nothing about gRPC, files or fsnotify.
         domain:
           list-mode: strict
@@ -177,7 +178,7 @@ linters:
           - gosec
         text: G304
       # A gRPC status built by the mapping goes to the client as is.
-      - path: internal/handlers/grpc/errors\.go
+      - path: internal/handlers/errmap/errmap\.go
         linters:
           - wrapcheck
         text: "status\\.Status"

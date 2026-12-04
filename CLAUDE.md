@@ -26,7 +26,7 @@ The original task and the stage prompts are in `docs/prompts/`.
 ## Layout
 
 ```
-cmd/dnsmgrd/            server: main, wiring (app.go — the only place deps are assembled), config
+cmd/dnsmgrd/            server: main, wiring (app.go — the only place deps are assembled), config; internal/grpc: gRPC server assembly, interceptors
 client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclient (typed gRPC client)
 api/proto/              buf v2 module: dnsmgr/v1/dns.proto (API); go:generate in generate.go
 config/proto/           buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config
@@ -39,7 +39,7 @@ internal/dnsfile/       adapter: resolvfile + resolvconf → dns.ResolvFile
 internal/storage/       state store: primary + backup, checksum, generation, recovery
 internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+ watchertest helper)
 internal/reconciler/    external-change detection, drift policy report|enforce, backoff
-internal/handlers/grpc/ transport + the single domain→gRPC error mapping
+internal/handlers/       dns/ (read.go, write.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/
 configs/ systemd/ docs/
 ```
 
@@ -78,7 +78,7 @@ Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-sce
 
 ## Rules (details in the skills)
 
-- Generated proto types stay inside `internal/handlers/grpc` and `client/internal/dnsclient`.
+- Generated proto types stay inside `internal/handlers/**`, `cmd/dnsmgrd/**` and `client/internal/dnsclient`.
 - `client/` never imports server `internal/`.
 - Interfaces live in the consumer and are small. Constructors return concrete types.
 - Wrap errors with the action and identifiers. Sentinels live in `errors.go` and are matched with `errors.Is`. The domain→gRPC mapping lives in one place.

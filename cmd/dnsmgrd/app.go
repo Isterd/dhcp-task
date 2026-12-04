@@ -16,11 +16,12 @@ import (
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 
+	grpcserver "github.com/yadro/dnsmgr/cmd/dnsmgrd/internal/grpc"
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
 	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/dnsfile"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
-	grpchandler "github.com/yadro/dnsmgr/internal/handlers/grpc"
+	"github.com/yadro/dnsmgr/internal/handlers/health"
 	"github.com/yadro/dnsmgr/internal/reconciler"
 	"github.com/yadro/dnsmgr/internal/resolvfile"
 	"github.com/yadro/dnsmgr/internal/storage"
@@ -46,7 +47,7 @@ type app struct {
 	lock       *os.File
 	svc        *dns.Service
 	srv        *grpc.Server
-	health     *grpchandler.Health
+	health     *health.Health
 	watcher    *watcher.Watcher
 	reconciler *reconciler.Reconciler
 	listeners  []net.Listener
@@ -94,12 +95,7 @@ func newApp(ctx context.Context, cfg *configv1.Config, log *slog.Logger) (_ *app
 	// would take a pending external change for the starting point.
 	_, _ = a.svc.Observe(ctx)
 
-	a.srv, a.health, err = grpchandler.NewServer(
-		a.svc,
-		grpchandler.Options{Reflection: cfg.GetListen().GetReflection()},
-		time.Now,
-		log,
-	)
+	a.srv, a.health, err = grpcserver.NewServer(cfg.GetListen().GetReflection(), a.svc, log)
 	if err != nil {
 		return nil, fmt.Errorf("grpc server: %w", err)
 	}
