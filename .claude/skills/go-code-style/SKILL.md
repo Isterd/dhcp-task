@@ -25,9 +25,10 @@ When an external or vendored skill (for example `golang-grpc`) disagrees with th
 | gRPC handlers, `dns.Observation` ↔ proto | `internal/handlers/dns` | `gen/`, `internal/dns`, `handlers/errmap` |
 | The single domain → gRPC error mapping | `internal/handlers/errmap` | `gen/`, `internal/dns` |
 | gRPC health (read/write serving) | `internal/handlers/health` | `gen/` |
-| Flags, config loading and defaults, logger, signals | `cmd/dnsmgrd/internal/cli` | `gen/config`, `cmd/dnsmgrd/internal/app` |
+| Flags, logger, signals, exit codes | `cmd/dnsmgrd/internal/cli` | `gen/config`, `cmd/dnsmgrd/internal/{config,app}` |
+| Config loading, embedded defaults | `cmd/dnsmgrd/internal/config` | `gen/config` |
 | Wiring and lifecycle: `New`, `Run`, `init*` | `cmd/dnsmgrd/internal/app` | everything above |
-| gRPC server: listeners, interceptors, service list, stop | `cmd/dnsmgrd/internal/grpc` | `gen/`, `internal/handlers/...` |
+| gRPC server: listeners, interceptors, service list, stop | `cmd/dnsmgrd/internal/grpc` | `gen/`, `internal/dns`, `internal/handlers/...` |
 | CLI | `client/` | `gen/` and `client/internal/...` only — **never** server `internal/` |
 
 Rules:
@@ -49,14 +50,14 @@ The DNS handlers in one `dns.go`, conversions in `convert.go`, the error mapping
 
 ### Server binary (`cmd/dnsmgrd`)
 
-The chain is `main` → `cli` → `app` → `grpc`. `main.go` only executes the cobra root command.
+The chain is `main` → `cli` → `config`, `app` → `grpc`. `main.go` only executes the cobra root command.
 
 | Path | Holds |
 |---|---|
-| `cmd/dnsmgrd/main.go` | `cli.NewRootCmd().Execute()`, exit code |
-| `internal/cli/root.go` | cobra root: `--config`, signals, `app.New` + `Run` |
-| `internal/cli/config.go` | load: embedded defaults + the user's file merged as maps, protojson, protovalidate |
-| `internal/cli/default_config.yaml` | `//go:embed`, the only place defaults live |
+| `cmd/dnsmgrd/main.go` | `cli.NewRootCmd().Execute()`, `cli.Report`, exit code |
+| `internal/cli/root.go` | cobra root: `--config`, signals, `app.New` + `Run`; errors after the config loads go to the logger |
+| `internal/config/config.go` | `Load`: embedded defaults + the user's file merged as maps, protojson, protovalidate; `Defaults` for tests |
+| `internal/config/default_config.yaml` | `//go:embed`, the only place defaults live |
 | `internal/cli/log.go` | logger from config |
 | `internal/app/app.go` | `App`, `New` (one block per step, top to bottom), `Run`, `close` |
 | `internal/app/init.go` | `initStore`, `initResolvFile`, `initService`, `initWatcher`, `initReconciler`, `lockStateDir` |
@@ -120,7 +121,7 @@ The chain is `main` → `cli` → `app` → `grpc`. `main.go` only executes the 
 ## 5. Time, paths, environment
 
 - No `time.Now()` in domain or reconciler logic. Inject `now func() time.Time` (or a tiny `Clock` interface) so tests can control time. `testing/synctest` covers timers.
-- No hard-coded system paths outside the config defaults (`cmd/dnsmgrd/internal/cli/default_config.yaml`) and the `--config` default. Every path (`resolv.conf`, state dir, backup dir, socket) comes from config.
+- No hard-coded system paths outside the config defaults (`cmd/dnsmgrd/internal/config/default_config.yaml`) and the `--config` default. Every path (`resolv.conf`, state dir, backup dir, socket) comes from config.
 - No reading env vars deep in the code. Config is loaded once in `cmd/dnsmgrd` and passed down.
 
 ## 6. Logging

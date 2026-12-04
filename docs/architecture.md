@@ -32,7 +32,7 @@ internal/watcher ──сигнал──► internal/reconciler ──► dns.S
 | `internal/handlers/dns` | gRPC-хендлеры `DnsReadService` и `DnsWriteService` (`dns.go`), преобразование в proto (`convert.go`) |
 | `internal/handlers/errmap` | единый маппинг доменных ошибок в gRPC-статус и `ErrorInfo` |
 | `internal/handlers/health` | health: чтение и запись по отдельности |
-| `cmd/dnsmgrd` | `main` → `internal/cli` (флаги, конфиг и встроенные дефолты, сигналы) → `internal/app` (`flock`, сборка зависимостей, жизненный цикл) → `internal/grpc` (слушатели, gRPC-сервер, интерсепторы, reflection) |
+| `cmd/dnsmgrd` | `main` → `internal/cli` (флаги, сигналы, коды выхода) → `internal/config` (встроенные дефолты + файл, валидация) → `internal/app` (`flock`, сборка зависимостей, жизненный цикл) → `internal/grpc` (слушатели, gRPC-сервер, интерсепторы, reflection) |
 | `client/` | `dnsctl`: cobra-CLI и типизированный gRPC-клиент |
 
 ## Запись (`AddServers` / `RemoveServers`)

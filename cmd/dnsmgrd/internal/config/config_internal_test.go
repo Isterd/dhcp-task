@@ -1,4 +1,4 @@
-package cli
+package config
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 var update = flag.Bool("update", false, "update golden files")
@@ -42,7 +43,7 @@ func TestLoadConfig_golden(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := loadConfig(filepath.Join("testdata", "config", name+".yaml"), hostname)
+			cfg, err := Load(filepath.Join("testdata", "config", name+".yaml"), hostname)
 			require.NoError(t, err)
 
 			raw, err := protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(cfg)
@@ -86,7 +87,7 @@ func TestLoadConfig_errors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := loadConfig(filepath.Join("testdata", "config", name+".yaml"), hostname)
+			_, err := Load(filepath.Join("testdata", "config", name+".yaml"), hostname)
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), want)
@@ -97,15 +98,9 @@ func TestLoadConfig_errors(t *testing.T) {
 func TestLoadConfig_hostnameFails(t *testing.T) {
 	t.Parallel()
 
-	_, err := loadConfig(
-		filepath.Join(
-			"testdata",
-			"config",
-			"minimal.yaml",
-		),
-		func() (string, error) {
-			return "", errors.New("no hostname")
-		},
+	_, err := Load(
+		filepath.Join("testdata", "config", "minimal.yaml"),
+		func() (string, error) { return "", errors.New("no hostname") },
 	)
 
 	require.ErrorContains(t, err, "node_id")
@@ -115,19 +110,15 @@ func TestLoadConfig_hostnameFails(t *testing.T) {
 func TestLoadConfig_examples(t *testing.T) {
 	t.Parallel()
 
-	for _, path := range []string{"../../../../configs/local.yaml"} {
-		cfg, err := loadConfig(path, hostname)
-		require.NoError(t, err, path)
+	cfg, err := Load("../../../../configs/local.yaml", hostname)
+	require.NoError(t, err)
 
-		if strings.HasSuffix(path, "local.yaml") {
-			assert.True(
-				t,
-				strings.HasPrefix(cfg.GetStateDir(), ".local/"),
-				"run-local never touches system paths",
-			)
-			assert.False(t, cfg.GetBackup().GetRequireMountpoint())
-		}
-	}
+	assert.True(
+		t,
+		strings.HasPrefix(cfg.GetStateDir(), ".local/"),
+		"run-local never touches system paths",
+	)
+	assert.False(t, cfg.GetBackup().GetRequireMountpoint())
 }
 
 func writeConfig(t *testing.T, content string) string {
@@ -144,7 +135,7 @@ func writeConfig(t *testing.T, content string) string {
 func TestLoadConfig_durationReplacesDefault(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := loadConfig(writeConfig(t, "backup:\n  dir: /mnt/backup\ndebounce: 1s\n"), hostname)
+	cfg, err := Load(writeConfig(t, "backup:\n  dir: /mnt/backup\ndebounce: 1s\n"), hostname)
 
 	require.NoError(t, err)
 	assert.Equal(t, time.Second, cfg.GetDebounce().AsDuration())
@@ -156,7 +147,7 @@ func TestLoadConfig_durationReplacesDefault(t *testing.T) {
 func TestLoadConfig_nullAndZero(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := loadConfig(
+	cfg, err := Load(
 		writeConfig(t, "backup:\n  dir: /mnt/backup\n  required: false\ndebounce:\nlisten:\nlog:\n  level:\n"),
 		hostname,
 	)
@@ -169,10 +160,68 @@ func TestLoadConfig_nullAndZero(t *testing.T) {
 	assert.True(t, cfg.GetBackup().GetRequireMountpoint())
 }
 
+// REQ-12: an empty string keeps the default, like a key without a value.
+func TestLoadConfig_emptyString(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(
+		writeConfig(
+			t,
+			"backup:\n  dir: /mnt/backup\napply_mode: \"\"\nstate_dir: \"\"\n"+
+				"listen:\n  unix_socket: \"\"\nlog:\n  format: \"\"\n",
+		),
+		hostname,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, "auto", cfg.GetApplyMode())
+	assert.Equal(t, "/var/lib/dnsmgr", cfg.GetStateDir())
+	assert.Equal(t, "/run/dnsmgr/grpc.sock", cfg.GetListen().GetUnixSocket())
+	assert.Equal(t, "text", cfg.GetLog().GetFormat())
+}
+
+// REQ-12: protojson's lowerCamelCase names are accepted next to the proto
+// names; the same key spelled both ways is an error.
+func TestLoadConfig_camelCase(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(
+		writeConfig(t, "backup:\n  dir: /mnt/backup\n  requireMountpoint: false\nmaxServers: 2\n"),
+		hostname,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, uint32(2), cfg.GetMaxServers())
+	assert.False(t, cfg.GetBackup().GetRequireMountpoint())
+
+	_, err = Load(
+		writeConfig(t, "backup:\n  dir: /mnt/backup\nmaxServers: 2\nmax_servers: 1\n"),
+		hostname,
+	)
+
+	require.ErrorIs(t, err, errDuplicateKey)
+}
+
+// The defaults alone are the minimal config without its required keys.
+func TestDefaults(t *testing.T) {
+	t.Parallel()
+
+	want, err := Load(filepath.Join("testdata", "config", "minimal.yaml"), hostname)
+	require.NoError(t, err)
+
+	got, err := Defaults()
+	require.NoError(t, err)
+
+	got.NodeId = want.GetNodeId()
+	got.GetBackup().Dir = want.GetBackup().GetDir()
+
+	assert.True(t, proto.Equal(want, got), "defaults %v, minimal %v", got, want)
+}
+
 func TestLoadConfig_emptyFile(t *testing.T) {
 	t.Parallel()
 
-	_, err := loadConfig(writeConfig(t, ""), hostname)
+	_, err := Load(writeConfig(t, ""), hostname)
 
 	require.ErrorContains(t, err, "backup.dir")
 }

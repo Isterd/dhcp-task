@@ -10,7 +10,7 @@ import (
 func newLogger(cfg *configv1.Log) *slog.Logger {
 	var level slog.Level
 
-	// Validated in loadConfig.
+	// Validated in config.Load.
 	_ = level.UnmarshalText([]byte(cfg.GetLevel()))
 
 	opts := &slog.HandlerOptions{Level: level}

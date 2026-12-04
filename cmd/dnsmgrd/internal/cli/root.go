@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yadro/dnsmgr/cmd/dnsmgrd/internal/app"
+	"github.com/yadro/dnsmgr/cmd/dnsmgrd/internal/config"
 )
 
 const (
@@ -71,9 +72,9 @@ func run(ctx context.Context, configPath string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	cfg, err := loadConfig(configPath, os.Hostname)
+	cfg, err := config.Load(configPath, os.Hostname)
 	if err != nil {
-		return err
+		return err //nolint:wrapcheck // Load names the action and the path
 	}
 
 	log := newLogger(cfg.GetLog())

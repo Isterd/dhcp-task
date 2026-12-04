@@ -1,6 +1,6 @@
 # Конфигурация и эксплуатация dnsmgrd
 
-Конфиг — YAML, путь задаётся флагом `--config` (по умолчанию `/etc/dnsmgr/config.yaml`). Неизвестный ключ или невалидное значение — отказ старта с понятной ошибкой. Дефолты с комментариями — [`cmd/dnsmgrd/internal/cli/default_config.yaml`](../cmd/dnsmgrd/internal/cli/default_config.yaml): единственное место, где они заданы; файл пользователя накладывается на них по ключам. Пример для локального запуска — [`configs/local.yaml`](../configs/local.yaml). Полное описание полей и правил проверки генерируется из `config.proto` — [справочник конфига](gen/config/dnsmgr_config.md).
+Конфиг — YAML, путь задаётся флагом `--config` (по умолчанию `/etc/dnsmgr/config.yaml`). Неизвестный ключ или невалидное значение — отказ старта с понятной ошибкой. Дефолты с комментариями — [`cmd/dnsmgrd/internal/config/default_config.yaml`](../cmd/dnsmgrd/internal/config/default_config.yaml): единственное место, где они заданы; файл пользователя накладывается на них по ключам. Ключ без значения или с пустой строкой берёт дефолт; `0` и `false` его перекрывают. Ключи — как в таблице (`max_servers`) или в lowerCamelCase (`maxServers`). Пример для локального запуска — [`configs/local.yaml`](../configs/local.yaml). Полное описание полей и правил проверки генерируется из `config.proto` — [справочник конфига](gen/config/dnsmgr_config.md).
 
 | Ключ | По умолчанию | Смысл |
 |---|---|---|
