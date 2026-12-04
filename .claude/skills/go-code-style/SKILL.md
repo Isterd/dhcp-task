@@ -38,12 +38,11 @@ Rules:
 
 ### Handlers (`internal/handlers`)
 
-One file per gRPC service, a separate `convert.go`, the error mapping in its own package. A handler is only "request → service → response": no interceptors, no server assembly.
+The DNS handlers in one `dns.go`, conversions in `convert.go`, the error mapping in its own package. A handler is only "request → service → response": no interceptors, no server assembly.
 
 | Path | Holds |
 |---|---|
-| `internal/handlers/dns/read.go` | `ReadService` (`DnsReadService`), consumer interface `reader` |
-| `internal/handlers/dns/write.go` | `WriteService` (`DnsWriteService`), consumer interfaces `writer`, `writeHealth` |
+| `internal/handlers/dns/dns.go` | `ReadService` (`DnsReadService`) and `WriteService` (`DnsWriteService`), consumer interfaces `reader`, `writer`, `writeHealth` |
 | `internal/handlers/dns/convert.go` | `dns.Observation` ↔ proto (`toProtoState`, `toProtoServers`, `fromProtoServers`, `toProtoStatus`) |
 | `internal/handlers/errmap/errmap.go` | `ToStatus`: domain error → `status` + `ErrorInfo` / `BadRequest` |
 | `internal/handlers/health/health.go` | `Health`: `health.Server`, `SetWriteServing`, `Shutdown` |

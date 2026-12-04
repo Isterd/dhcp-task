@@ -29,7 +29,7 @@ internal/watcher ──сигнал──► internal/reconciler ──► dns.S
 | `internal/resolvfile` | реализует порт домена `dns.ResolvFile`: чтение и разбор через `resolvconf`, отпечаток, запись `resolv.conf` по `apply_mode`; симлинк не пишется |
 | `internal/watcher` | fsnotify на каталог файла, debounce, периодический rescan |
 | `internal/reconciler` | реакция на изменения: `report` / `enforce` с backoff, повтор неудачного apply, write health |
-| `internal/handlers/dns` | gRPC-хендлеры: по файлу на сервис (`read.go`, `write.go`), преобразование в proto (`convert.go`) |
+| `internal/handlers/dns` | gRPC-хендлеры `DnsReadService` и `DnsWriteService` (`dns.go`), преобразование в proto (`convert.go`) |
 | `internal/handlers/errmap` | единый маппинг доменных ошибок в gRPC-статус и `ErrorInfo` |
 | `internal/handlers/health` | health: чтение и запись по отдельности |
 | `cmd/dnsmgrd` | `main` → `internal/cli` (флаги, конфиг и встроенные дефолты, сигналы) → `internal/app` (`flock`, сборка зависимостей, жизненный цикл) → `internal/grpc` (слушатели, gRPC-сервер, интерсепторы, reflection) |
