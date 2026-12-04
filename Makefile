@@ -68,7 +68,7 @@ gogen-check: gogen #@makehelp Fail if generated code and docs are not committed/
 
 .PHONY: clean-gen
 clean-gen: #@makehelp Delete all generated files
-	rm -rf gen
+	rm -rf gen docs/gen
 
 .PHONY: build
 build: $(CMDS) dnsctl #@makehelp Build binaries
