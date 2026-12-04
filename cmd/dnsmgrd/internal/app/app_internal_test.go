@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/yadro/dnsmgr/cmd/dnsmgrd/internal/config"
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 )
@@ -28,8 +29,8 @@ const (
 	tick       = 20 * time.Millisecond
 )
 
-// testConfig is the default config with every path under root, like
-// configs/local.yaml.
+// testConfig is the embedded default config with every path under root,
+// like configs/local.yaml.
 func testConfig(t *testing.T, root string) *configv1.Config {
 	t.Helper()
 
@@ -37,29 +38,18 @@ func testConfig(t *testing.T, root string) *configv1.Config {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, d), 0o750))
 	}
 
-	return &configv1.Config{
-		NodeId:         "test",
-		MaxServers:     new(uint32(3)),
-		ResolvConfPath: filepath.Join(root, "etc", "resolv.conf"),
-		ApplyMode:      "auto",
-		StateDir:       filepath.Join(root, "state"),
-		Backup: &configv1.Backup{
-			Dir:               filepath.Join(root, "backup"),
-			Required:          new(true),
-			RequireMountpoint: new(false),
-		},
-		DriftPolicy:    "report",
-		Debounce:       durationpb.New(20 * time.Millisecond),
-		RescanInterval: durationpb.New(30 * time.Second),
-		Listen: &configv1.Listen{
-			UnixSocket:     filepath.Join(root, "run", "grpc.sock"),
-			UnixSocketMode: "0600",
-		},
-		Log: &configv1.Log{
-			Level:  "info",
-			Format: "text",
-		},
-	}
+	cfg, err := config.Defaults()
+	require.NoError(t, err)
+
+	cfg.NodeId = "test"
+	cfg.ResolvConfPath = filepath.Join(root, "etc", "resolv.conf")
+	cfg.StateDir = filepath.Join(root, "state")
+	cfg.Backup.Dir = filepath.Join(root, "backup")
+	cfg.Backup.RequireMountpoint = new(false)
+	cfg.Debounce = durationpb.New(20 * time.Millisecond)
+	cfg.Listen.UnixSocket = filepath.Join(root, "run", "grpc.sock")
+
+	return cfg
 }
 
 type running struct {
@@ -334,4 +324,70 @@ func TestApp_observesBeforeServing(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, a.svc.List(t.Context()).LastExternalChangeAt.IsZero())
+}
+
+// REQ-12: a startup failure after the listener is open removes the socket
+// and releases the lock.
+func TestApp_failsAfterListen(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(t, t.TempDir())
+	cfg.DriftPolicy = "fight"
+
+	_, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
+
+	require.ErrorContains(t, err, "drift policy")
+	assert.NoFileExists(t, cfg.GetListen().GetUnixSocket())
+
+	cfg.DriftPolicy = "report"
+
+	a, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err, "the lock is released")
+	t.Cleanup(a.close)
+}
+
+// REQ-5: a state copy from a newer schema refuses the start before the
+// listener is open, and releases the lock.
+func TestApp_loadFails(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(t, t.TempDir())
+	require.NoError(t, os.MkdirAll(cfg.GetStateDir(), 0o750))
+
+	state := filepath.Join(cfg.GetStateDir(), "state.json")
+	require.NoError(t, os.WriteFile(state, []byte(`{"schema_version": 99}`), 0o600))
+
+	_, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
+
+	require.ErrorContains(t, err, "load state")
+	assert.NoFileExists(t, cfg.GetListen().GetUnixSocket())
+
+	require.NoError(t, os.Remove(state))
+
+	a, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err, "the lock is released")
+	t.Cleanup(a.close)
+}
+
+// Temp files a crash left next to resolv.conf are removed at startup; the
+// socket is created with the configured mode.
+func TestApp_startupCleanup(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(t, t.TempDir())
+	dir := filepath.Dir(cfg.GetResolvConfPath())
+	stale := filepath.Join(dir, ".resolv.conf.12345.tmp")
+	require.NoError(t, os.WriteFile(stale, []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 1.1.1.1\n"), 0o600))
+
+	a, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(a.close)
+
+	assert.NoFileExists(t, stale)
+	assert.Equal(t, "nameserver 1.1.1.1\n", readFile(t, cfg.GetResolvConfPath()))
+
+	info, err := os.Stat(cfg.GetListen().GetUnixSocket())
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
