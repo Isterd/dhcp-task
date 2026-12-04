@@ -36,18 +36,12 @@ func newGRPCServer(
 	now func() time.Time,
 	log *slog.Logger,
 ) (*grpc.Server, error) {
-	validator, err := protovalidate.New()
+	chain, err := interceptors(now, log)
 	if err != nil {
-		return nil, fmt.Errorf("create validator: %w", err)
+		return nil, err
 	}
 
-	srv := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(
-			recoverInterceptor(log),
-			logInterceptor(now, log),
-			validateInterceptor(validator, log),
-		),
-	)
+	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(chain...))
 
 	services := []service{
 		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: dnshandler.NewReadService(svc)},
@@ -66,4 +60,18 @@ func newGRPCServer(
 	}
 
 	return srv, nil
+}
+
+// interceptors run in this order: recovery sees panics from all the rest.
+func interceptors(now func() time.Time, log *slog.Logger) ([]grpc.UnaryServerInterceptor, error) {
+	validator, err := protovalidate.New()
+	if err != nil {
+		return nil, fmt.Errorf("create validator: %w", err)
+	}
+
+	return []grpc.UnaryServerInterceptor{
+		recoverInterceptor(log),
+		logInterceptor(now, log),
+		validateInterceptor(validator, log),
+	}, nil
 }

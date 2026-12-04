@@ -3,7 +3,7 @@ package grpc
 import (
 	"context"
 	"log/slog"
-	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,12 +12,11 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 	"github.com/yadro/dnsmgr/internal/dns"
+	dnshandler "github.com/yadro/dnsmgr/internal/handlers/dns"
 	"github.com/yadro/dnsmgr/internal/handlers/health"
 )
 
@@ -64,25 +63,38 @@ func newTestServer(t *testing.T, svc Service, reflectionEnabled bool) *grpc.Serv
 	return srv
 }
 
-func dial(t *testing.T, srv *grpc.Server) *grpc.ClientConn {
+// call runs req through the production interceptor chain into handler,
+// the way grpc.Server does, without a transport.
+func call(t *testing.T, req any, handler grpc.UnaryHandler) error {
 	t.Helper()
 
-	lis := bufconn.Listen(1 << 20)
-	go func() { _ = srv.Serve(lis) }()
-
-	t.Cleanup(srv.Stop)
-
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return lis.DialContext(ctx)
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
+	chain, err := interceptors(time.Now, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
 
-	return conn
+	next := handler
+	for _, ic := range slices.Backward(chain) {
+		inner := next
+		next = func(ctx context.Context, req any) (any, error) {
+			return ic(ctx, req, &grpc.UnaryServerInfo{FullMethod: "/test"}, inner)
+		}
+	}
+
+	_, err = next(t.Context(), req)
+
+	return err
+}
+
+func addServers(t *testing.T, svc *fakeService) grpc.UnaryHandler {
+	t.Helper()
+
+	h := dnshandler.NewWriteService(svc, health.New(), slog.New(slog.DiscardHandler))
+
+	return func(ctx context.Context, req any) (any, error) {
+		r, ok := req.(*dnsmgrv1.AddServersRequest)
+		require.True(t, ok)
+
+		return h.AddServers(ctx, r)
+	}
 }
 
 func servers(ss ...string) []*dnsmgrv1.DnsServer {
@@ -121,30 +133,24 @@ func TestValidation(t *testing.T) {
 			Reason: "multicast address",
 		},
 	}
-	write := dnsmgrv1.NewDnsWriteServiceClient(dial(t, newTestServer(t, svc, false)))
+	add := addServers(t, svc)
 
-	_, err := write.AddServers(
-		t.Context(),
-		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "foo")},
-	)
+	err := call(t, &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "foo")}, add)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{"servers[1].address"}, fieldViolations(err))
 	assert.Nil(t, svc.got, "protovalidate rejects before the service")
 
-	_, err = write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{
+	err = call(t, &dnsmgrv1.AddServersRequest{
 		Servers: servers("10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"),
-	})
+	}, add)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{fieldServers}, fieldViolations(err))
 
-	_, err = write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{})
+	err = call(t, &dnsmgrv1.AddServersRequest{}, add)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{fieldServers}, fieldViolations(err))
 
-	_, err = write.AddServers(
-		t.Context(),
-		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "224.0.0.1")},
-	)
+	err = call(t, &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "224.0.0.1")}, add)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{"servers[1].address"}, fieldViolations(err))
 }
@@ -178,9 +184,14 @@ func TestServices(t *testing.T) {
 func TestRecovery(t *testing.T) {
 	t.Parallel()
 
-	read := dnsmgrv1.NewDnsReadServiceClient(dial(t, newTestServer(t, &fakeService{panic: true}, false)))
+	read := dnshandler.NewReadService(&fakeService{panic: true})
 
-	_, err := read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+	err := call(t, &dnsmgrv1.ListServersRequest{}, func(ctx context.Context, req any) (any, error) {
+		r, ok := req.(*dnsmgrv1.ListServersRequest)
+		require.True(t, ok)
+
+		return read.ListServers(ctx, r)
+	})
 
 	assert.Equal(t, codes.Internal, status.Code(err))
 }

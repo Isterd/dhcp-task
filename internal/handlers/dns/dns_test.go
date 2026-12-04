@@ -3,7 +3,6 @@ package dns_test
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/netip"
 	"testing"
 	"time"
@@ -11,12 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
 	"github.com/yadro/dnsmgr/internal/dns"
@@ -46,44 +42,21 @@ func (f *fakeService) Remove(_ context.Context, s []string) (dns.Observation, er
 	return f.obs, f.err
 }
 
-type client struct {
-	read   dnsmgrv1.DnsReadServiceClient
-	write  dnsmgrv1.DnsWriteServiceClient
-	health healthpb.HealthClient
-	hs     *health.Health
+type handlers struct {
+	read   *dnshandler.ReadService
+	write  *dnshandler.WriteService
+	health *health.Health
 }
 
-func start(t *testing.T, svc *fakeService) *client {
-	t.Helper()
-
-	log := slog.New(slog.DiscardHandler)
+// newHandlers calls the handlers directly: the transport and the
+// interceptors are tested in cmd/dnsmgrd/internal/grpc.
+func newHandlers(svc *fakeService) *handlers {
 	hs := health.New()
 
-	srv := grpc.NewServer()
-	dnsmgrv1.RegisterDnsReadServiceServer(srv, dnshandler.NewReadService(svc))
-	dnsmgrv1.RegisterDnsWriteServiceServer(srv, dnshandler.NewWriteService(svc, hs, log))
-	healthpb.RegisterHealthServer(srv, hs.Server())
-
-	lis := bufconn.Listen(1 << 20)
-	go func() { _ = srv.Serve(lis) }()
-
-	t.Cleanup(srv.Stop)
-
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return lis.DialContext(ctx)
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-
-	return &client{
-		read:   dnsmgrv1.NewDnsReadServiceClient(conn),
-		write:  dnsmgrv1.NewDnsWriteServiceClient(conn),
-		health: healthpb.NewHealthClient(conn),
-		hs:     hs,
+	return &handlers{
+		read:   dnshandler.NewReadService(svc),
+		write:  dnshandler.NewWriteService(svc, hs, slog.New(slog.DiscardHandler)),
+		health: hs,
 	}
 }
 
@@ -111,7 +84,7 @@ var observation = dns.Observation{
 func TestReadService_List(t *testing.T) {
 	t.Parallel()
 
-	c := start(t, &fakeService{obs: observation})
+	c := newHandlers(&fakeService{obs: observation})
 
 	r, err := c.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
 
@@ -131,7 +104,7 @@ func TestWriteService_AddRemove(t *testing.T) {
 	t.Parallel()
 
 	svc := &fakeService{obs: observation}
-	c := start(t, svc)
+	c := newHandlers(svc)
 
 	ar, err := c.write.AddServers(
 		t.Context(),
@@ -154,7 +127,7 @@ func TestWriteService_AddRemove(t *testing.T) {
 func TestWriteService_error(t *testing.T) {
 	t.Parallel()
 
-	c := start(t, &fakeService{err: &dns.ApplyError{Generation: 7, Err: dns.ErrApply}})
+	c := newHandlers(&fakeService{err: &dns.ApplyError{Generation: 7, Err: dns.ErrApply}})
 
 	_, err := c.write.AddServers(
 		t.Context(),
@@ -181,7 +154,7 @@ func TestWriteService_error(t *testing.T) {
 func TestWriteService_noServers(t *testing.T) {
 	t.Parallel()
 
-	c := start(t, &fakeService{err: dns.ErrNoServers})
+	c := newHandlers(&fakeService{err: dns.ErrNoServers})
 
 	_, err := c.write.RemoveServers(
 		t.Context(),
@@ -212,8 +185,8 @@ func TestWriteService_healthAfterFailure(t *testing.T) {
 		t.Run(failure.Error(), func(t *testing.T) {
 			t.Parallel()
 
-			c := start(t, &fakeService{err: failure})
-			c.hs.SetWriteServing(true)
+			c := newHandlers(&fakeService{err: failure})
+			c.health.SetWriteServing(true)
 
 			_, err := c.write.AddServers(
 				t.Context(),
@@ -221,7 +194,7 @@ func TestWriteService_healthAfterFailure(t *testing.T) {
 			)
 			require.Error(t, err)
 
-			r, err := c.health.Check(
+			r, err := c.health.Server().Check(
 				t.Context(),
 				&healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"},
 			)
