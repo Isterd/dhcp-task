@@ -32,6 +32,7 @@ func (h *Health) SetWriteServing(serving bool) {
 	if serving {
 		st = healthpb.HealthCheckResponse_SERVING
 	}
+
 	h.srv.SetServingStatus(dnsmgrv1.DnsWriteService_ServiceDesc.ServiceName, st)
 }
 
@@ -44,11 +45,17 @@ type Options struct {
 }
 
 // NewServer builds the gRPC server with all dnsmgr services registered.
-func NewServer(svc Service, opts Options, now func() time.Time, log *slog.Logger) (*grpc.Server, *Health, error) {
+func NewServer(
+	svc Service,
+	opts Options,
+	now func() time.Time,
+	log *slog.Logger,
+) (*grpc.Server, *Health, error) {
 	validator, err := protovalidate.New()
 	if err != nil {
 		return nil, nil, fmt.Errorf("create validator: %w", err)
 	}
+
 	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(
 		recoverer(log),
 		logger(now, log),
@@ -56,12 +63,16 @@ func NewServer(svc Service, opts Options, now func() time.Time, log *slog.Logger
 	))
 	hs := health.NewServer()
 	h := &Health{srv: hs}
-	hs.SetServingStatus(dnsmgrv1.DnsReadService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	hs.SetServingStatus(
+		dnsmgrv1.DnsReadService_ServiceDesc.ServiceName,
+		healthpb.HealthCheckResponse_SERVING,
+	)
 	// Writes are not served until the first backup check says so.
 	h.SetWriteServing(false)
 	healthpb.RegisterHealthServer(srv, hs)
 	dnsmgrv1.RegisterDnsReadServiceServer(srv, &readHandler{svc: svc})
 	dnsmgrv1.RegisterDnsWriteServiceServer(srv, &writeHandler{svc: svc, log: log, health: h})
+
 	if opts.Reflection {
 		reflection.Register(srv)
 	}
@@ -70,10 +81,22 @@ func NewServer(svc Service, opts Options, now func() time.Time, log *slog.Logger
 }
 
 func recoverer(log *slog.Logger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (_ any, err error) {
+	return func(
+		ctx context.Context,
+		req any,
+		info *grpc.UnaryServerInfo,
+		next grpc.UnaryHandler,
+	) (_ any, err error) {
 		defer func() {
 			if r := recover(); r != nil {
-				log.ErrorContext(ctx, "panic in handler", "method", info.FullMethod, "panic", r, "stack", string(debug.Stack()))
+				log.ErrorContext(
+					ctx,
+					"panic in handler",
+					"method", info.FullMethod,
+					"panic", r,
+					"stack", string(debug.Stack()),
+				)
+
 				err = status.Error(codes.Internal, "internal error")
 			}
 		}()
@@ -83,21 +106,38 @@ func recoverer(log *slog.Logger) grpc.UnaryServerInterceptor {
 }
 
 func logger(now func() time.Time, log *slog.Logger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	return func(
+		ctx context.Context,
+		req any,
+		info *grpc.UnaryServerInfo,
+		next grpc.UnaryHandler,
+	) (any, error) {
 		start := now()
 		resp, err := next(ctx, req)
-		log.DebugContext(ctx, "rpc", "method", info.FullMethod, "code", status.Code(err).String(), "took", now().Sub(start))
+		log.DebugContext(
+			ctx,
+			"rpc",
+			"method", info.FullMethod,
+			"code", status.Code(err).String(),
+			"took", now().Sub(start),
+		)
 
 		return resp, err
 	}
 }
 
 func validating(v protovalidate.Validator, log *slog.Logger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	return func(
+		ctx context.Context,
+		req any,
+		info *grpc.UnaryServerInfo,
+		next grpc.UnaryHandler,
+	) (any, error) {
 		msg, ok := req.(proto.Message)
 		if !ok {
 			return next(ctx, req)
 		}
+
 		err := v.Validate(msg)
 		if valErr, ok := errors.AsType[*protovalidate.ValidationError](err); ok {
 			br := &errdetails.BadRequest{}
@@ -110,6 +150,7 @@ func validating(v protovalidate.Validator, log *slog.Logger) grpc.UnaryServerInt
 
 			return nil, withDetails(status.New(codes.InvalidArgument, valErr.Error()), br)
 		}
+
 		if err != nil {
 			log.ErrorContext(ctx, "validate request", "method", info.FullMethod, "err", err)
 

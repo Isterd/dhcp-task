@@ -56,7 +56,10 @@ type Client struct {
 
 // New returns a Client on conn.
 func New(conn grpc.ClientConnInterface) *Client {
-	return &Client{read: dnsmgrv1.NewDnsReadServiceClient(conn), write: dnsmgrv1.NewDnsWriteServiceClient(conn)}
+	return &Client{
+		read:  dnsmgrv1.NewDnsReadServiceClient(conn),
+		write: dnsmgrv1.NewDnsWriteServiceClient(conn),
+	}
 }
 
 // List returns the current state.
@@ -66,8 +69,15 @@ func (c *Client) List(ctx context.Context) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(r.GetDesired(), r.GetApplied(), r.GetStatus(), r.GetStatusReason(), r.GetGeneration(),
-		r.GetLastExternalChangeAt(), r.GetObservedAt()), nil
+	return state(
+		r.GetDesired(),
+		r.GetApplied(),
+		r.GetStatus(),
+		r.GetStatusReason(),
+		r.GetGeneration(),
+		r.GetLastExternalChangeAt(),
+		r.GetObservedAt(),
+	), nil
 }
 
 // Add appends servers.
@@ -77,8 +87,15 @@ func (c *Client) Add(ctx context.Context, servers []string) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(r.GetDesired(), r.GetApplied(), r.GetStatus(), r.GetStatusReason(), r.GetGeneration(),
-		r.GetLastExternalChangeAt(), r.GetObservedAt()), nil
+	return state(
+		r.GetDesired(),
+		r.GetApplied(),
+		r.GetStatus(),
+		r.GetStatusReason(),
+		r.GetGeneration(),
+		r.GetLastExternalChangeAt(),
+		r.GetObservedAt(),
+	), nil
 }
 
 // Remove deletes servers.
@@ -88,8 +105,15 @@ func (c *Client) Remove(ctx context.Context, servers []string) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(r.GetDesired(), r.GetApplied(), r.GetStatus(), r.GetStatusReason(), r.GetGeneration(),
-		r.GetLastExternalChangeAt(), r.GetObservedAt()), nil
+	return state(
+		r.GetDesired(),
+		r.GetApplied(),
+		r.GetStatus(),
+		r.GetStatusReason(),
+		r.GetGeneration(),
+		r.GetLastExternalChangeAt(),
+		r.GetObservedAt(),
+	), nil
 }
 
 func decode(err error) error {
@@ -97,6 +121,7 @@ func decode(err error) error {
 	if !ok {
 		return fmt.Errorf("call dnsmgrd: %w", err)
 	}
+
 	e := &Error{Code: st.Code(), Message: st.Message()}
 	for _, d := range st.Details() {
 		switch d := d.(type) {
@@ -107,7 +132,8 @@ func decode(err error) error {
 			}
 		case *errdetails.BadRequest:
 			if v := d.GetFieldViolations(); len(v) > 0 {
-				e.Field, e.Message = v[0].GetField(), v[0].GetDescription()
+				e.Field = v[0].GetField()
+				e.Message = v[0].GetDescription()
 			}
 		}
 	}
@@ -138,13 +164,21 @@ func fromProto(servers []*dnsmgrv1.DnsServer) []string {
 	return out
 }
 
-func state(desired, applied []*dnsmgrv1.DnsServer, st dnsmgrv1.SyncStatus, reason string, gen uint64,
+func state(
+	desired, applied []*dnsmgrv1.DnsServer,
+	st dnsmgrv1.SyncStatus,
+	reason string,
+	gen uint64,
 	lastExternal, observed *timestamppb.Timestamp,
 ) State {
 	s := State{
-		Desired: fromProto(desired), Applied: fromProto(applied), StatusReason: reason, Generation: gen,
-		Status: StatusUnknown,
+		Desired:      fromProto(desired),
+		Applied:      fromProto(applied),
+		StatusReason: reason,
+		Generation:   gen,
+		Status:       StatusUnknown,
 	}
+
 	switch st {
 	case dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC:
 		s.Status = StatusInSync
@@ -154,9 +188,11 @@ func state(desired, applied []*dnsmgrv1.DnsServer, st dnsmgrv1.SyncStatus, reaso
 		s.Status = StatusUnmanaged
 	case dnsmgrv1.SyncStatus_SYNC_STATUS_UNKNOWN, dnsmgrv1.SyncStatus_SYNC_STATUS_UNSPECIFIED:
 	}
+
 	if lastExternal != nil {
 		s.LastExternalChangeAt = lastExternal.AsTime()
 	}
+
 	if observed != nil {
 		s.ObservedAt = observed.AsTime()
 	}

@@ -40,6 +40,7 @@ func (*recorder) Enabled(context.Context, slog.Level) bool { return true }
 func (r *recorder) Handle(_ context.Context, rec slog.Record) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	r.levels = append(r.levels, rec.Level)
 
 	return nil
@@ -51,7 +52,9 @@ func (r *recorder) WithGroup(string) slog.Handler      { return r }
 func (r *recorder) count(level slog.Level) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	n := 0
+
 	for _, l := range r.levels {
 		if l == level {
 			n++
@@ -105,14 +108,23 @@ func (e *env) load(t *testing.T) dns.State {
 
 func (e *env) assertNoTemp(t *testing.T) {
 	t.Helper()
+
 	for _, dir := range []string{e.cfg.StateDir, e.backupSub()} {
 		entries, err := os.ReadDir(dir)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			continue
 		}
+
 		require.NoError(t, err)
+
 		for _, en := range entries {
-			assert.False(t, strings.HasSuffix(en.Name(), ".tmp"), "temp file left behind: %s/%s", dir, en.Name())
+			assert.False(
+				t,
+				strings.HasSuffix(en.Name(), ".tmp"),
+				"temp file left behind: %s/%s",
+				dir,
+				en.Name(),
+			)
 		}
 	}
 }
@@ -124,7 +136,8 @@ func (e *env) assertCopiesEqual(t *testing.T) {
 
 func readBytes(t *testing.T, path string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(path) //nolint:gosec // reads a file the test created under t.TempDir()
+
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 
 	return b
@@ -145,6 +158,7 @@ func save(t *testing.T, s *storage.Store, cur dns.State, servers ...netip.Addr) 
 
 func corruptFiles(t *testing.T, path string) []string {
 	t.Helper()
+
 	m, err := filepath.Glob(path + ".corrupt-*")
 	require.NoError(t, err)
 
@@ -193,7 +207,9 @@ func TestStore_Load_empty(t *testing.T) {
 // heals the other; a damaged copy is set aside, never deleted.
 func TestStore_Load(t *testing.T) {
 	t.Parallel()
+
 	both := []netip.Addr{srvA, srvB}
+
 	tests := []struct {
 		name        string
 		damage      func(t *testing.T, e *env, gen1 []byte)
@@ -240,7 +256,9 @@ func TestStore_Load(t *testing.T) {
 			},
 		},
 		{
-			name: "primary_bad_checksum", wantGen: 2, wantServers: both, aside: []func(*env) string{(*env).primary},
+			name: "primary_bad_checksum", wantGen: 2, wantServers: both, aside: []func(
+				*env,
+			) string{(*env).primary},
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
 				b := strings.Replace(string(readBytes(t, e.primary())), "10.0.0.2", "10.0.0.9", 1)
@@ -248,7 +266,9 @@ func TestStore_Load(t *testing.T) {
 			},
 		},
 		{
-			name: "primary_truncated", wantGen: 2, wantServers: both, aside: []func(*env) string{(*env).primary},
+			name: "primary_truncated", wantGen: 2, wantServers: both, aside: []func(
+				*env,
+			) string{(*env).primary},
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
 				b := readBytes(t, e.primary())
@@ -256,29 +276,46 @@ func TestStore_Load(t *testing.T) {
 			},
 		},
 		{
-			name: "primary_empty", wantGen: 2, wantServers: both, aside: []func(*env) string{(*env).primary},
+			name: "primary_empty", wantGen: 2, wantServers: both, aside: []func(
+				*env,
+			) string{(*env).primary},
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
 				writeBytes(t, e.primary(), nil)
 			},
 		},
 		{
-			name: "primary_unknown_field", wantGen: 2, wantServers: both, aside: []func(*env) string{(*env).primary},
+			name: "primary_unknown_field", wantGen: 2, wantServers: both, aside: []func(
+				*env,
+			) string{(*env).primary},
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
-				b := strings.Replace(string(readBytes(t, e.primary())), `"node_id"`, `"extra": 1, "node_id"`, 1)
+				b := strings.Replace(
+					string(readBytes(t, e.primary())),
+					`"node_id"`,
+					`"extra": 1, "node_id"`,
+					1,
+				)
 				writeBytes(t, e.primary(), []byte(b))
 			},
 		},
 		{
-			name: "primary_too_large", wantGen: 2, wantServers: both, aside: []func(*env) string{(*env).primary},
+			name: "primary_too_large", wantGen: 2, wantServers: both, aside: []func(
+				*env,
+			) string{(*env).primary},
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
-				writeBytes(t, e.primary(), append(readBytes(t, e.primary()), make([]byte, 1<<20)...))
+				writeBytes(
+					t,
+					e.primary(),
+					append(readBytes(t, e.primary()), make([]byte, 1<<20)...),
+				)
 			},
 		},
 		{
-			name: "backup_garbage", wantGen: 2, wantServers: both, aside: []func(*env) string{(*env).backup},
+			name: "backup_garbage", wantGen: 2, wantServers: both, aside: []func(
+				*env,
+			) string{(*env).backup},
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
 				writeBytes(t, e.backup(), []byte("\x00garbage"))
@@ -299,7 +336,11 @@ func TestStore_Load(t *testing.T) {
 			name: "leftover_tmp", wantGen: 2, wantServers: both,
 			damage: func(t *testing.T, e *env, _ []byte) {
 				t.Helper()
-				writeBytes(t, filepath.Join(e.cfg.StateDir, ".state.json.1.tmp"), []byte(`{"half":`))
+				writeBytes(
+					t,
+					filepath.Join(e.cfg.StateDir, ".state.json.1.tmp"),
+					[]byte(`{"half":`),
+				)
 				writeBytes(t, filepath.Join(e.backupSub(), ".state.json.2.tmp"), nil)
 				writeBytes(t, filepath.Join(e.backupSub(), ".probe.3.tmp"), nil)
 			},
@@ -338,6 +379,7 @@ func TestStore_Load(t *testing.T) {
 			gen1 := save(t, s, dns.State{}, srvA)
 			gen1Bytes := readBytes(t, e.primary())
 			save(t, s, gen1, srvA, srvB)
+
 			if tt.damage != nil {
 				tt.damage(t, e, gen1Bytes)
 			}
@@ -347,15 +389,19 @@ func TestStore_Load(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantGen, st.Generation)
 			assert.Equal(t, tt.wantServers, st.Servers)
+
 			if !tt.notHealed {
 				e.assertCopiesEqual(t)
 			}
+
 			for _, path := range tt.aside {
 				assert.Len(t, corruptFiles(t, path(e)), 1, "damaged copy must be kept aside")
 			}
+
 			if tt.wantErrLog {
 				assert.Positive(t, e.log.count(slog.LevelError))
 			}
+
 			e.assertNoTemp(t)
 		})
 	}
@@ -366,7 +412,9 @@ func TestStore_Load(t *testing.T) {
 // with no valid one. Nothing is renamed or overwritten.
 func TestStore_Load_refuses(t *testing.T) {
 	t.Parallel()
+
 	eio := ioErr(syscall.EIO)
+
 	tests := []struct {
 		name   string
 		damage func(t *testing.T, e *env)
@@ -415,9 +463,11 @@ func TestStore_Load_refuses(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Equal(t, before, readBytes(t, e.primary()))
+
 			if beforeBackup != nil {
 				assert.Equal(t, beforeBackup, readBytes(t, e.backup()))
 			}
+
 			assert.Empty(t, corruptFiles(t, e.primary()))
 			assert.Empty(t, corruptFiles(t, e.backup()))
 		})
@@ -428,6 +478,7 @@ func TestStore_Load_refuses(t *testing.T) {
 // overwritten: EIO or EACCES does not prove it is corrupt.
 func TestStore_Load_unreadableCopy(t *testing.T) {
 	t.Parallel()
+
 	for _, op := range []atomicwritetest.Op{atomicwritetest.OpOpen, atomicwritetest.OpRead} {
 		t.Run(string(op), func(t *testing.T) {
 			t.Parallel()
@@ -442,7 +493,12 @@ func TestStore_Load_unreadableCopy(t *testing.T) {
 			st := e.load(t)
 
 			assert.Equal(t, gen2, st)
-			assert.Equal(t, gen1Bytes, readBytes(t, e.primary()), "unreadable copy must not be overwritten")
+			assert.Equal(
+				t,
+				gen1Bytes,
+				readBytes(t, e.primary()),
+				"unreadable copy must not be overwritten",
+			)
 			assert.Empty(t, corruptFiles(t, e.primary()))
 		})
 	}
@@ -477,6 +533,7 @@ func TestStore_Save_primaryUnreadable(t *testing.T) {
 	save(t, s, gen1, srvA, srvB)
 	primaryBytes := readBytes(t, e.primary())
 	writeBytes(t, e.backup(), gen1Bytes) // backup behind, e.g. after a compensation
+
 	eio := ioErr(syscall.EIO)
 	e.fsys.FailPath(atomicwritetest.OpOpen, e.primary(), 1, eio).
 		FailPath(atomicwritetest.OpOpen, e.primary(), 2, eio)
@@ -496,6 +553,7 @@ func TestStore_Save_primaryUnreadable(t *testing.T) {
 // aside, then both copies get the new generation.
 func TestStore_Save_suspectCopy(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name   string
 		damage func(t *testing.T, e *env) string
@@ -569,6 +627,7 @@ func TestStore_Save_optionalBackupUnreadable(t *testing.T) {
 // highest valid generation wins and the copies are healed.
 func TestStore_Load_crash(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name        string
 		fail        func(e *env)
@@ -577,15 +636,42 @@ func TestStore_Load_crash(t *testing.T) {
 	}{
 		{
 			name: "after_compensation", wantGen: 3, wantServers: []netip.Addr{srvA},
-			fail: func(e *env) { e.fsys.FailPath(atomicwritetest.OpRename, e.backup(), 1, errInjected) },
+			fail: func(
+				e *env,
+			) {
+				e.fsys.FailPath(
+					atomicwritetest.OpRename,
+					e.backup(),
+					1,
+					errInjected,
+				)
+			},
 		},
 		{
 			name: "backup_renamed_dir_sync_lost", wantGen: 3, wantServers: []netip.Addr{srvA},
-			fail: func(e *env) { e.fsys.FailPath(atomicwritetest.OpSyncDir, e.backupSub(), 1, errInjected) },
+			fail: func(
+				e *env,
+			) {
+				e.fsys.FailPath(
+					atomicwritetest.OpSyncDir,
+					e.backupSub(),
+					1,
+					errInjected,
+				)
+			},
 		},
 		{
 			name: "primary_renamed_dir_sync_lost", wantGen: 3, wantServers: []netip.Addr{srvA},
-			fail: func(e *env) { e.fsys.FailPath(atomicwritetest.OpSyncDir, e.cfg.StateDir, 1, errInjected) },
+			fail: func(
+				e *env,
+			) {
+				e.fsys.FailPath(
+					atomicwritetest.OpSyncDir,
+					e.cfg.StateDir,
+					1,
+					errInjected,
+				)
+			},
 		},
 		{
 			name: "compensation_lost", wantGen: 2, wantServers: []netip.Addr{srvA, srvB},
@@ -601,6 +687,7 @@ func TestStore_Load_crash(t *testing.T) {
 			e := newEnv(t)
 			s := e.store()
 			cur := save(t, s, dns.State{}, srvA)
+
 			tt.fail(e)
 
 			_, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
@@ -742,6 +829,7 @@ func TestStore_Save_noMkdirAllOnBackup(t *testing.T) {
 // then catches the backup up and a restart keeps the old servers.
 func TestStore_Save_backupFails(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name string
 		op   atomicwritetest.Op
@@ -760,6 +848,7 @@ func TestStore_Save_backupFails(t *testing.T) {
 			e := newEnv(t)
 			s := e.store()
 			cur := save(t, s, dns.State{}, srvA)
+
 			e.fsys.FailPath(tt.op, e.backupSub(), tt.n, tt.err)
 
 			st, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
@@ -784,7 +873,9 @@ func TestStore_Save_afterCompensation(t *testing.T) {
 	e := newEnv(t)
 	s := e.store()
 	cur := save(t, s, dns.State{}, srvA)
+
 	e.fsys.FailPath(atomicwritetest.OpRename, e.backup(), 1, errInjected)
+
 	back, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
 	require.ErrorIs(t, err, dns.ErrBackupUnavailable)
 
@@ -841,6 +932,7 @@ func TestStore_Save_primaryNotDurable(t *testing.T) {
 	e := newEnv(t)
 	s := e.store()
 	cur := save(t, s, dns.State{}, srvA)
+
 	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.cfg.StateDir, 1, errInjected)
 
 	st, err := s.Save(t.Context(), cur, []netip.Addr{srvA, srvB})
@@ -888,6 +980,7 @@ func TestStore_Save_canceledContext(t *testing.T) {
 // directory, is a mount point when required, and is writable.
 func TestStore_Available(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, e *env)
@@ -959,6 +1052,7 @@ func TestStore_Available(t *testing.T) {
 
 				return
 			}
+
 			require.ErrorIs(t, err, dns.ErrBackupUnavailable)
 			e.load(t)
 			e.assertNoTemp(t)

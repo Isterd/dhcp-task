@@ -44,18 +44,30 @@ type Server struct {
 // Start serves s and returns a connection to it.
 func Start(t *testing.T, s *Server) *grpc.ClientConn {
 	t.Helper()
+
 	srv := grpc.NewServer()
 	dnsmgrv1.RegisterDnsReadServiceServer(srv, s)
 	dnsmgrv1.RegisterDnsWriteServiceServer(srv, s)
+
 	lis := bufconn.Listen(bufSize)
 	go func() { _ = srv.Serve(lis) }()
+
 	t.Cleanup(srv.Stop)
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
+
+	conn, err := grpc.NewClient(
+		"passthrough:///bufnet",
+		grpc.WithContextDialer(func(
+			ctx context.Context,
+			_ string,
+		) (net.Conn, error) {
+			return lis.DialContext(ctx)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = conn.Close() })
 
 	return conn
@@ -65,7 +77,9 @@ func Start(t *testing.T, s *Server) *grpc.ClientConn {
 func (s *Server) Set(st dnsclient.State, f *Failure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state, s.failure = st, f
+
+	s.state = st
+	s.failure = f
 }
 
 // Got returns the servers of the last write.
@@ -77,34 +91,51 @@ func (s *Server) Got() []string {
 }
 
 // ListServers implements DnsReadServiceServer.
-func (s *Server) ListServers(context.Context, *dnsmgrv1.ListServersRequest) (*dnsmgrv1.ListServersResponse, error) {
+func (s *Server) ListServers(
+	context.Context,
+	*dnsmgrv1.ListServersRequest,
+) (*dnsmgrv1.ListServersResponse, error) {
 	st, err := s.answer(nil)
 	if err != nil {
 		return nil, err
 	}
 
 	return &dnsmgrv1.ListServersResponse{
-		Desired: st.desired, Applied: st.applied, Status: st.status, StatusReason: st.reason,
-		Generation: st.generation, LastExternalChangeAt: st.lastExternal, ObservedAt: st.observed,
+		Desired:              st.desired,
+		Applied:              st.applied,
+		Status:               st.status,
+		StatusReason:         st.reason,
+		Generation:           st.generation,
+		LastExternalChangeAt: st.lastExternal,
+		ObservedAt:           st.observed,
 	}, nil
 }
 
 // AddServers implements DnsWriteServiceServer.
-func (s *Server) AddServers(_ context.Context, r *dnsmgrv1.AddServersRequest) (*dnsmgrv1.AddServersResponse, error) {
+func (s *Server) AddServers(
+	_ context.Context,
+	r *dnsmgrv1.AddServersRequest,
+) (*dnsmgrv1.AddServersResponse, error) {
 	st, err := s.answer(r.GetServers())
 	if err != nil {
 		return nil, err
 	}
 
 	return &dnsmgrv1.AddServersResponse{
-		Desired: st.desired, Applied: st.applied, Status: st.status, StatusReason: st.reason,
-		Generation: st.generation, LastExternalChangeAt: st.lastExternal, ObservedAt: st.observed,
+		Desired:              st.desired,
+		Applied:              st.applied,
+		Status:               st.status,
+		StatusReason:         st.reason,
+		Generation:           st.generation,
+		LastExternalChangeAt: st.lastExternal,
+		ObservedAt:           st.observed,
 	}, nil
 }
 
 // RemoveServers implements DnsWriteServiceServer.
 func (s *Server) RemoveServers(
-	_ context.Context, r *dnsmgrv1.RemoveServersRequest,
+	_ context.Context,
+	r *dnsmgrv1.RemoveServersRequest,
 ) (*dnsmgrv1.RemoveServersResponse, error) {
 	st, err := s.answer(r.GetServers())
 	if err != nil {
@@ -112,8 +143,13 @@ func (s *Server) RemoveServers(
 	}
 
 	return &dnsmgrv1.RemoveServersResponse{
-		Desired: st.desired, Applied: st.applied, Status: st.status, StatusReason: st.reason,
-		Generation: st.generation, LastExternalChangeAt: st.lastExternal, ObservedAt: st.observed,
+		Desired:              st.desired,
+		Applied:              st.applied,
+		Status:               st.status,
+		StatusReason:         st.reason,
+		Generation:           st.generation,
+		LastExternalChangeAt: st.lastExternal,
+		ObservedAt:           st.observed,
 	}, nil
 }
 
@@ -128,22 +164,29 @@ type answer struct {
 func (s *Server) answer(req []*dnsmgrv1.DnsServer) (answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if req != nil {
 		s.got = nil
 		for _, r := range req {
 			s.got = append(s.got, r.GetAddress())
 		}
 	}
+
 	if f := s.failure; f != nil {
 		return answer{}, f.status()
 	}
+
 	a := answer{
-		desired: servers(s.state.Desired), applied: servers(s.state.Applied), reason: s.state.StatusReason,
-		generation: s.state.Generation, status: dnsmgrv1.SyncStatus(dnsmgrv1.SyncStatus_value["SYNC_STATUS_"+s.state.Status]),
+		desired:    servers(s.state.Desired),
+		applied:    servers(s.state.Applied),
+		reason:     s.state.StatusReason,
+		generation: s.state.Generation,
+		status:     dnsmgrv1.SyncStatus(dnsmgrv1.SyncStatus_value["SYNC_STATUS_"+s.state.Status]),
 	}
 	if !s.state.LastExternalChangeAt.IsZero() {
 		a.lastExternal = timestamppb.New(s.state.LastExternalChangeAt)
 	}
+
 	if !s.state.ObservedAt.IsZero() {
 		a.observed = timestamppb.New(s.state.ObservedAt)
 	}
@@ -158,8 +201,10 @@ func (f *Failure) status() error {
 		if f.Generation > 0 {
 			info.Metadata = map[string]string{"generation": strconv.FormatUint(f.Generation, 10)}
 		}
+
 		st, _ = st.WithDetails(info)
 	}
+
 	if f.Field != "" {
 		st, _ = st.WithDetails(&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{
 			{Field: f.Field, Description: f.Message},

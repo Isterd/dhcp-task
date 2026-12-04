@@ -40,6 +40,7 @@ func parseServers(raw []string) ([]netip.Addr, error) {
 		if !ok {
 			return nil, &InvalidServerError{Index: i, Value: r, Reason: reason}
 		}
+
 		out = append(out, a)
 	}
 

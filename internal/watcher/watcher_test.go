@@ -43,6 +43,7 @@ func newFakeSource() *fakeSource {
 func (s *fakeSource) Add(string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.adds++
 	if s.adds <= len(s.addErrs) {
 		return s.addErrs[s.adds-1]
@@ -54,6 +55,7 @@ func (s *fakeSource) Add(string) error {
 func (s *fakeSource) Remove(string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.removes++
 
 	return nil
@@ -79,15 +81,23 @@ type harness struct {
 
 func start(t *testing.T, src *fakeSource) *harness {
 	t.Helper()
-	w := watcher.New(watcher.Config{Path: path, Debounce: debounce, Rescan: rescan},
-		func() (watcher.Source, error) { return src, nil }, slog.New(slog.DiscardHandler))
+
+	w := watcher.New(
+		watcher.Config{Path: path, Debounce: debounce, Rescan: rescan},
+		func() (watcher.Source, error) { return src, nil },
+		slog.New(slog.DiscardHandler),
+	)
 	ctx, cancel := context.WithCancel(t.Context())
+
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
+
 	h := &harness{src: src, w: w, cancel: cancel, wait: sync.OnceValue(func() error { return <-done })}
+
 	synctest.Wait()
 	t.Cleanup(func() {
 		cancel()
+
 		_ = h.wait()
 	})
 
@@ -96,13 +106,16 @@ func start(t *testing.T, src *fakeSource) *harness {
 
 func (h *harness) signals() int {
 	synctest.Wait()
+
 	n := 0
+
 	for {
 		select {
 		case _, ok := <-h.w.Signals():
 			if !ok {
 				return n
 			}
+
 			n++
 		default:
 			return n
@@ -133,6 +146,7 @@ func TestWatcher_debounce(t *testing.T) {
 			h.event(path, fsnotify.Write)
 			time.Sleep(debounce / 2)
 		}
+
 		assert.Equal(t, 0, h.signals(), "no signal while events keep coming")
 
 		time.Sleep(debounce)
@@ -224,7 +238,12 @@ func TestWatcher_dirRemoved(t *testing.T) {
 		assert.Equal(t, 4, src.addCalls(), "re-installed on the next rescan")
 		time.Sleep(rescan)
 		synctest.Wait()
-		assert.Equal(t, 5, src.addCalls(), "re-added on every rescan: fsnotify may drop it silently")
+		assert.Equal(
+			t,
+			5,
+			src.addCalls(),
+			"re-added on every rescan: fsnotify may drop it silently",
+		)
 	})
 }
 
@@ -254,8 +273,14 @@ func TestWatcher_sourceClosed(t *testing.T) {
 
 func TestWatcher_sourceFails(t *testing.T) {
 	t.Parallel()
-	w := watcher.New(watcher.Config{Path: filepath.Join(t.TempDir(), "resolv.conf"), Debounce: debounce, Rescan: rescan},
-		func() (watcher.Source, error) { return nil, errInjected }, slog.New(slog.DiscardHandler))
+	w := watcher.New(
+		watcher.Config{Path: filepath.Join(
+			t.TempDir(),
+			"resolv.conf",
+		), Debounce: debounce, Rescan: rescan},
+		func() (watcher.Source, error) { return nil, errInjected },
+		slog.New(slog.DiscardHandler),
+	)
 
 	require.ErrorIs(t, w.Run(t.Context()), errInjected)
 	_, ok := <-w.Signals()

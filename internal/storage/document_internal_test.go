@@ -29,6 +29,7 @@ func sampleState() dns.State {
 // REQ-5: encode and decode round-trip, IPv6 zones included.
 func TestDocument_roundTrip(t *testing.T) {
 	t.Parallel()
+
 	data, err := encode(sampleState())
 	require.NoError(t, err)
 
@@ -43,8 +44,10 @@ func TestDocument_roundTrip(t *testing.T) {
 // REQ-5: every kind of damaged document is rejected with a reason.
 func TestDocument_decodeRejects(t *testing.T) {
 	t.Parallel()
+
 	valid, err := encode(sampleState())
 	require.NoError(t, err)
+
 	doc := string(valid)
 	schema := func(v string) string {
 		return strings.Replace(doc, `"schema_version": 1`, `"schema_version": `+v, 1)
@@ -55,7 +58,12 @@ func TestDocument_decodeRejects(t *testing.T) {
 		data string
 		want error
 	}{
-		{name: "checksum", data: strings.Replace(doc, `"generation": 42`, `"generation": 43`, 1), want: errBadChecksum},
+		{name: "checksum", data: strings.Replace(
+			doc,
+			`"generation": 42`,
+			`"generation": 43`,
+			1,
+		), want: errBadChecksum},
 		{name: "newer_schema", data: schema("2"), want: errNewerSchema},
 		{name: "zero_schema", data: schema("0"), want: errBadSchema},
 		{name: "trailing", data: doc + "{}", want: errTrailingData},
@@ -65,6 +73,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			_, err := decode(strings.NewReader(tt.data))
 			require.ErrorIs(t, err, tt.want)
 		})
@@ -78,6 +87,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			_, err := decode(strings.NewReader(data))
 			require.Error(t, err)
 		})
@@ -88,9 +98,11 @@ func TestDocument_decodeRejects(t *testing.T) {
 // checksum) but holds a non-address is still rejected.
 func TestDocument_invalidServer(t *testing.T) {
 	t.Parallel()
+
 	doc := document{SchemaVersion: schemaVersion, Generation: 1, Servers: []string{"not-an-ip"}}
 	sum, err := checksum(doc)
 	require.NoError(t, err)
+
 	doc.Checksum = sum
 
 	err = verify(doc)
@@ -112,6 +124,7 @@ func FuzzDecode(f *testing.F) {
 		if err != nil {
 			return
 		}
+
 		again, err := encode(st)
 		require.NoError(t, err)
 		st2, err := decode(bytes.NewReader(again))

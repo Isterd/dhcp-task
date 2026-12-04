@@ -66,14 +66,25 @@ type client struct {
 
 func start(t *testing.T, svc grpchandler.Service, opts grpchandler.Options) *client {
 	t.Helper()
+
 	srv, hs, err := grpchandler.NewServer(svc, opts, time.Now, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
+
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Serve(lis) }()
+
 	t.Cleanup(srv.Stop)
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
+
+	conn, err := grpc.NewClient(
+		"passthrough:///bufnet",
+		grpc.WithContextDialer(func(
+			ctx context.Context,
+			_ string,
+		) (net.Conn, error) {
+			return lis.DialContext(ctx)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 
@@ -120,15 +131,22 @@ func TestReadHandler_List(t *testing.T) {
 // REQ-1.
 func TestWriteHandler_AddRemove(t *testing.T) {
 	t.Parallel()
+
 	svc := &fakeService{obs: observation}
 	c := start(t, svc, grpchandler.Options{})
 
-	ar, err := c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "10.0.0.2")})
+	ar, err := c.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "10.0.0.2")},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10.0.0.1", "10.0.0.2"}, svc.got)
 	assert.Equal(t, uint64(4), ar.GetGeneration())
 
-	rr, err := c.write.RemoveServers(t.Context(), &dnsmgrv1.RemoveServersRequest{Servers: servers("10.0.0.1")})
+	rr, err := c.write.RemoveServers(
+		t.Context(),
+		&dnsmgrv1.RemoveServersRequest{Servers: servers("10.0.0.1")},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10.0.0.1"}, svc.got)
 	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED, rr.GetStatus())
@@ -136,6 +154,7 @@ func TestWriteHandler_AddRemove(t *testing.T) {
 
 func errorInfo(t *testing.T, err error) *errdetails.ErrorInfo {
 	t.Helper()
+
 	for _, d := range status.Convert(err).Details() {
 		if info, ok := d.(*errdetails.ErrorInfo); ok {
 			return info
@@ -148,6 +167,7 @@ func errorInfo(t *testing.T, err error) *errdetails.ErrorInfo {
 // REQ-1, REQ-6, REQ-9: every row of the spec's error table.
 func TestErrorMapping(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		err        error
 		code       codes.Code
@@ -168,9 +188,16 @@ func TestErrorMapping(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.reason.String(), func(t *testing.T) {
 			t.Parallel()
-			c := start(t, &fakeService{err: fmt.Errorf("wrapped: %w", tt.err)}, grpchandler.Options{})
+			c := start(
+				t,
+				&fakeService{err: fmt.Errorf("wrapped: %w", tt.err)},
+				grpchandler.Options{},
+			)
 
-			_, err := c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+			_, err := c.write.AddServers(
+				t.Context(),
+				&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+			)
 
 			assert.Equal(t, tt.code, status.Code(err))
 			info := errorInfo(t, err)
@@ -190,13 +217,20 @@ func TestErrorMapping(t *testing.T) {
 	}{
 		{
 			name: "compensation_failed",
-			err: fmt.Errorf("persist: %w", fmt.Errorf("%w: %w; compensating write: %w", dns.ErrStateCorrupted,
-				fmt.Errorf("%w: write backup: %w", dns.ErrBackupUnavailable, errInjected), errInjected)),
+			err: fmt.Errorf("persist: %w", fmt.Errorf(
+				"%w: %w; compensating write: %w",
+				dns.ErrStateCorrupted,
+				fmt.Errorf("%w: write backup: %w", dns.ErrBackupUnavailable, errInjected),
+				errInjected,
+			)),
 			code: codes.Internal, reason: dnsmgrv1.ErrorReason_STATE_CORRUPTED,
 		},
 		{
 			name: "symlink_after_persist",
-			err:  &dns.ApplyError{Generation: 2, Err: fmt.Errorf("%w: /etc/x", dns.ErrResolvConfUnmanaged)},
+			err: &dns.ApplyError{Generation: 2, Err: fmt.Errorf(
+				"%w: /etc/x",
+				dns.ErrResolvConfUnmanaged,
+			)},
 			code: codes.Internal, reason: dnsmgrv1.ErrorReason_APPLY_FAILED,
 		},
 	}
@@ -205,11 +239,19 @@ func TestErrorMapping(t *testing.T) {
 			t.Parallel()
 			c := start(t, &fakeService{err: tt.err}, grpchandler.Options{})
 
-			_, err := c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+			_, err := c.write.AddServers(
+				t.Context(),
+				&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+			)
 
 			assert.Equal(t, tt.code, status.Code(err))
 			assert.Equal(t, tt.reason.String(), errorInfo(t, err).GetReason())
-			assert.NotContains(t, status.Convert(err).Message(), "/etc/x", "no internals in the message")
+			assert.NotContains(
+				t,
+				status.Convert(err).Message(),
+				"/etc/x",
+				"no internals in the message",
+			)
 		})
 	}
 
@@ -217,7 +259,10 @@ func TestErrorMapping(t *testing.T) {
 		t.Parallel()
 		c := start(t, &fakeService{err: errors.New("secret detail /etc/x")}, grpchandler.Options{})
 
-		_, err := c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+		_, err := c.write.AddServers(
+			t.Context(),
+			&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+		)
 
 		assert.Equal(t, codes.Internal, status.Code(err))
 		assert.Equal(t, "internal error", status.Convert(err).Message(), "no raw error leaks")
@@ -226,6 +271,7 @@ func TestErrorMapping(t *testing.T) {
 
 func fieldViolations(err error) []string {
 	var out []string
+
 	for _, d := range status.Convert(err).Details() {
 		if br, ok := d.(*errdetails.BadRequest); ok {
 			for _, v := range br.GetFieldViolations() {
@@ -241,10 +287,14 @@ func fieldViolations(err error) []string {
 // field violation on servers[i].address.
 func TestValidation(t *testing.T) {
 	t.Parallel()
+
 	svc := &fakeService{err: &dns.InvalidServerError{Index: 1, Value: "224.0.0.1", Reason: "multicast address"}}
 	c := start(t, svc, grpchandler.Options{})
 
-	_, err := c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "foo")})
+	_, err := c.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "foo")},
+	)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{"servers[1].address"}, fieldViolations(err))
 	assert.Nil(t, svc.got, "protovalidate rejects before the service")
@@ -259,7 +309,10 @@ func TestValidation(t *testing.T) {
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{fieldServers}, fieldViolations(err))
 
-	_, err = c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "224.0.0.1")})
+	_, err = c.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1", "224.0.0.1")},
+	)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{"servers[1].address"}, fieldViolations(err))
 }
@@ -275,8 +328,12 @@ func TestHealth_write(t *testing.T) {
 		return r.GetStatus()
 	}
 
-	assert.Equal(t, healthpb.HealthCheckResponse_NOT_SERVING, check("dnsmgr.v1.DnsWriteService"),
-		"not serving writes before the first backup check")
+	assert.Equal(
+		t,
+		healthpb.HealthCheckResponse_NOT_SERVING,
+		check("dnsmgr.v1.DnsWriteService"),
+		"not serving writes before the first backup check",
+	)
 	c.hs.SetWriteServing(true)
 	assert.Equal(t, healthpb.HealthCheckResponse_SERVING, check("dnsmgr.v1.DnsWriteService"))
 
@@ -292,10 +349,16 @@ func TestHealth_write(t *testing.T) {
 // REQ-12.
 func TestReflection_disabled(t *testing.T) {
 	t.Parallel()
+
 	const name = "grpc.reflection.v1.ServerReflection"
+
 	_, ok := start(t, &fakeService{}, grpchandler.Options{}).srv.GetServiceInfo()[name]
 	assert.False(t, ok)
-	_, ok = start(t, &fakeService{}, grpchandler.Options{Reflection: true}).srv.GetServiceInfo()[name]
+	_, ok = start(
+		t,
+		&fakeService{},
+		grpchandler.Options{Reflection: true},
+	).srv.GetServiceInfo()[name]
 	assert.True(t, ok)
 }
 
@@ -315,10 +378,16 @@ func TestHealth_afterWriteFailure(t *testing.T) {
 	c := start(t, &fakeService{err: dns.ErrBackupUnavailable}, grpchandler.Options{})
 	c.hs.SetWriteServing(true)
 
-	_, err := c.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	_, err := c.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+	)
 	require.Error(t, err)
 
-	r, err := c.health.Check(t.Context(), &healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"})
+	r, err := c.health.Check(
+		t.Context(),
+		&healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, healthpb.HealthCheckResponse_NOT_SERVING, r.GetStatus())
 }
@@ -329,7 +398,10 @@ func TestValidation_noServers(t *testing.T) {
 	t.Parallel()
 	c := start(t, &fakeService{err: dns.ErrNoServers}, grpchandler.Options{})
 
-	_, err := c.write.RemoveServers(t.Context(), &dnsmgrv1.RemoveServersRequest{Servers: servers("10.0.0.1")})
+	_, err := c.write.RemoveServers(
+		t.Context(),
+		&dnsmgrv1.RemoveServersRequest{Servers: servers("10.0.0.1")},
+	)
 
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{fieldServers}, fieldViolations(err))

@@ -27,7 +27,8 @@ func writeFile(t *testing.T, path, content string, perm fs.FileMode) {
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
-	b, err := os.ReadFile(path) //nolint:gosec // reads a file the test created under t.TempDir()
+
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 
 	return string(b)
@@ -35,8 +36,10 @@ func readFile(t *testing.T, path string) string {
 
 func assertNoTemp(t *testing.T, dir string) {
 	t.Helper()
+
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
+
 	for _, e := range entries {
 		assert.False(t, strings.HasSuffix(e.Name(), ".tmp"), "temp file left behind: %s", e.Name())
 	}
@@ -79,6 +82,7 @@ func TestWriter_Replace_preservesMode(t *testing.T) {
 // no temp file; the error names the step.
 func TestWriter_Replace_failureBeforeRename(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name  string
 		op    atomicwritetest.Op
@@ -100,6 +104,7 @@ func TestWriter_Replace_failureBeforeRename(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "state.json")
 			writeFile(t, path, "old", 0o640)
+
 			fsys := atomicwritetest.New(atomicwrite.OS{})
 			if tt.short {
 				fsys.ShortWrite()
@@ -122,27 +127,40 @@ func TestWriter_Replace_syncDirFails(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
 	writeFile(t, path, "old", 0o640)
+
 	fsys := atomicwritetest.New(atomicwrite.OS{}).Fail(atomicwritetest.OpSyncDir, 1, errInjected)
 
 	err := atomicwrite.New(fsys).Replace(path, []byte("new"), 0o640)
 
 	require.ErrorIs(t, err, errInjected)
-	require.ErrorIs(t, err, atomicwrite.ErrNotDurable, "the caller must know the content is already replaced")
+	require.ErrorIs(
+		t,
+		err,
+		atomicwrite.ErrNotDurable,
+		"the caller must know the content is already replaced",
+	)
 	assert.Equal(t, "new", readFile(t, path))
 	assertNoTemp(t, dir)
-	assert.Equal(t, 0, fsys.Calls(atomicwritetest.OpRemove), "must not remove anything after the rename")
+	assert.Equal(
+		t,
+		0,
+		fsys.Calls(atomicwritetest.OpRemove),
+		"must not remove anything after the rename",
+	)
 }
 
 // REQ-10: EBUSY/EXDEV from rename stay matchable, so the caller can fall
 // back to an in-place write.
 func TestWriter_Replace_renameErrno(t *testing.T) {
 	t.Parallel()
+
 	for _, errno := range []syscall.Errno{syscall.EBUSY, syscall.EXDEV} {
 		t.Run(errno.Error(), func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			path := filepath.Join(dir, "resolv.conf")
 			writeFile(t, path, "old", 0o644)
+
 			fsys := atomicwritetest.New(atomicwrite.OS{}).
 				Fail(atomicwritetest.OpRename, 1, &os.LinkError{Op: "rename", Err: errno})
 
@@ -193,6 +211,7 @@ func TestWriter_WriteInPlace_existingNoDirSync(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
 	writeFile(t, path, "old\n", 0o644)
+
 	fsys := atomicwritetest.New(atomicwrite.OS{})
 
 	require.NoError(t, atomicwrite.New(fsys).WriteInPlace(path, []byte("new\n"), 0o600))
@@ -219,6 +238,7 @@ func TestWriter_Replace_symlinkTarget(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "stub-resolv.conf")
 	writeFile(t, target, "owned by someone else\n", 0o644)
+
 	link := filepath.Join(dir, "resolv.conf")
 	require.NoError(t, os.Symlink(target, link))
 
@@ -239,8 +259,10 @@ func TestWriter_Replace_preservesOwner(t *testing.T) {
 	writeFile(t, path, "old\n", 0o644)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
+
 	st, ok := info.Sys().(*syscall.Stat_t)
 	require.True(t, ok)
+
 	fsys := atomicwritetest.New(atomicwrite.OS{})
 
 	require.NoError(t, atomicwrite.New(fsys).Replace(path, []byte("new\n"), 0o600))
@@ -253,6 +275,7 @@ func TestWriter_Replace_chownEPERM(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
 	writeFile(t, path, "old\n", 0o644)
+
 	fsys := atomicwritetest.New(atomicwrite.OS{}).Fail(atomicwritetest.OpChown, 1, syscall.EPERM)
 
 	require.NoError(t, atomicwrite.New(fsys).Replace(path, []byte("new\n"), 0o644))
@@ -278,6 +301,7 @@ func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "stub-resolv.conf")
 	writeFile(t, target, "owned by someone else\n", 0o644)
+
 	link := filepath.Join(dir, "resolv.conf")
 	require.NoError(t, os.Symlink(target, link))
 
@@ -300,7 +324,12 @@ func TestWriter_WriteInPlace_fifoRace(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
 	require.NoError(t, syscall.Mkfifo(path, 0o644))
-	fsys := atomicwritetest.New(atomicwrite.OS{}).FailPath(atomicwritetest.OpLstat, path, 1, os.ErrNotExist)
+	fsys := atomicwritetest.New(atomicwrite.OS{}).FailPath(
+		atomicwritetest.OpLstat,
+		path,
+		1,
+		os.ErrNotExist,
+	)
 
 	err := atomicwrite.New(fsys).WriteInPlace(path, []byte("x\n"), 0o644)
 
@@ -321,6 +350,7 @@ func TestWriter_WriteInPlace_fifo(t *testing.T) {
 // REQ-10: write and sync failures of the in-place path are reported.
 func TestWriter_WriteInPlace_failures(t *testing.T) {
 	t.Parallel()
+
 	for _, op := range []atomicwritetest.Op{
 		atomicwritetest.OpOpenFile, atomicwritetest.OpWrite, atomicwritetest.OpSync, atomicwritetest.OpClose,
 	} {
@@ -328,6 +358,7 @@ func TestWriter_WriteInPlace_failures(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "resolv.conf")
 			writeFile(t, path, "old\n", 0o644)
+
 			fsys := atomicwritetest.New(atomicwrite.OS{}).Fail(op, 1, errInjected)
 
 			err := atomicwrite.New(fsys).WriteInPlace(path, []byte("new\n"), 0o644)
@@ -344,10 +375,13 @@ func TestWriter_RemoveStale(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
 	writeFile(t, path, "keep", 0o640)
+
 	stale := filepath.Join(dir, ".state.json.123456.tmp")
 	writeFile(t, stale, "half", 0o640)
+
 	other := filepath.Join(dir, ".other.json.1.tmp")
 	writeFile(t, other, "not ours", 0o640)
+
 	corrupt := filepath.Join(dir, "state.json.corrupt-1")
 	writeFile(t, corrupt, "kept for inspection", 0o640)
 

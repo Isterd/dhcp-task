@@ -66,8 +66,13 @@ type Reconciler struct {
 }
 
 // New returns a Reconciler fed by the watcher's signals.
-func New(cfg Config, svc Service, health Health, signals <-chan struct{},
-	now func() time.Time, log *slog.Logger,
+func New(
+	cfg Config,
+	svc Service,
+	health Health,
+	signals <-chan struct{},
+	now func() time.Time,
+	log *slog.Logger,
 ) (*Reconciler, error) {
 	switch cfg.Policy {
 	case PolicyReport, PolicyEnforce:
@@ -75,14 +80,23 @@ func New(cfg Config, svc Service, health Health, signals <-chan struct{},
 		return nil, fmt.Errorf("%w: %q", errUnknownPolicy, cfg.Policy)
 	}
 
-	return &Reconciler{cfg: cfg, svc: svc, health: health, signals: signals, now: now, log: log}, nil
+	return &Reconciler{
+		cfg:     cfg,
+		svc:     svc,
+		health:  health,
+		signals: signals,
+		now:     now,
+		log:     log,
+	}, nil
 }
 
 // Run returns nil on cancellation.
 func (r *Reconciler) Run(ctx context.Context) error {
 	l := &loop{r: r, startPending: true, retry: time.NewTimer(time.Hour)}
+
 	l.retry.Stop()
 	defer l.retry.Stop()
+
 	check := time.NewTicker(r.cfg.CheckInterval)
 	defer check.Stop()
 
@@ -101,6 +115,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 
 				return errSignalsClosed
 			}
+
 			l.observe(ctx)
 		case <-l.retry.C:
 			l.pending = false
@@ -120,6 +135,7 @@ func (b *backoff) next() time.Duration {
 	if b.delay == 0 {
 		b.delay = baseDelay
 	}
+
 	d := b.delay
 	b.delay = min(factor*b.delay, maxDelay)
 	b.count++
@@ -159,18 +175,24 @@ func (l *loop) observe(ctx context.Context) {
 
 		return
 	}
+
 	if l.startPending {
 		l.startPending = false
 		// OwnContent: we wrote or imported this file, so its drift is no
 		// apply interrupted by a crash (REQ-11 bootstrap keeps the file).
 		if obs.Desired.Generation > 0 && drifted(obs) && !obs.OwnContent {
-			l.r.log.Warn("resolv.conf differs from desired at startup, applying once",
-				"status", obs.Status, "reason", obs.Reason, "generation", obs.Desired.Generation)
+			l.r.log.Warn(
+				"resolv.conf differs from desired at startup, applying once",
+				"status", obs.Status,
+				"reason", obs.Reason,
+				"generation", obs.Desired.Generation,
+			)
 			l.reapply(ctx)
 
 			return
 		}
 	}
+
 	if obs.ExternalChange {
 		now := l.r.now()
 		// Our own wait is not quiet: measure from the later of the two.
@@ -178,11 +200,14 @@ func (l *loop) observe(ctx context.Context) {
 		if l.lastReapply.After(last) {
 			last = l.lastReapply
 		}
+
 		if !last.IsZero() && now.Sub(last) >= quietReset {
 			l.drift.reset()
 		}
+
 		l.lastExternal = now
 	}
+
 	l.decide(obs)
 }
 
@@ -193,10 +218,12 @@ func (l *loop) reapply(ctx context.Context) {
 
 		return
 	}
+
 	l.lastReapply = l.r.now()
 	if !obs.ApplyPending {
 		l.applyRetry.reset()
 	}
+
 	l.decide(obs)
 }
 
@@ -210,8 +237,12 @@ func (l *loop) decide(obs dns.Observation) {
 	case l.r.cfg.Policy == PolicyEnforce && obs.Desired.Generation > 0 && drifted(obs):
 		l.schedule(&l.drift, nil)
 	case drifted(obs) && obs.ExternalChange:
-		l.r.log.Info("resolv.conf drifted from desired, reporting only",
-			"status", obs.Status, "reason", obs.Reason, "policy", l.r.cfg.Policy)
+		l.r.log.Info(
+			"resolv.conf drifted from desired, reporting only",
+			"status", obs.Status,
+			"reason", obs.Reason,
+			"policy", l.r.cfg.Policy,
+		)
 	}
 }
 
@@ -222,25 +253,33 @@ func (l *loop) schedule(b *backoff, applyErr error) {
 	if l.pending && !now.Add(b.peek()).Before(l.deadline) {
 		return
 	}
+
 	d := b.next()
 	l.pending = true
 	l.deadline = now.Add(d)
 	l.retry.Reset(d)
+
 	switch {
 	case b == &l.applyRetry:
 		attrs := []any{"attempt", b.count, "next_in", d}
 		if applyErr != nil {
 			attrs = append(attrs, "err", applyErr)
 		}
+
 		l.r.log.Warn("applying desired to resolv.conf failed, retrying", attrs...)
 	case b.count > 1:
-		l.r.log.Warn("resolv.conf keeps being rewritten, backing off",
-			"reapplies", b.count, "next_in", d, "hint", culprits)
+		l.r.log.Warn(
+			"resolv.conf keeps being rewritten, backing off",
+			"reapplies", b.count,
+			"next_in", d,
+			"hint", culprits,
+		)
 	}
 }
 
 func (l *loop) checkWrites(ctx context.Context) {
 	err := l.r.svc.CheckWrites(ctx)
+
 	serving := err == nil
 	if l.serving == nil || *l.serving != serving {
 		if serving {
@@ -249,6 +288,7 @@ func (l *loop) checkWrites(ctx context.Context) {
 			l.r.log.Warn("writes not accepted", "err", err)
 		}
 	}
+
 	l.serving = &serving
 	l.r.health.SetWriteServing(serving)
 }

@@ -82,8 +82,10 @@ func (l *loop) run(ctx context.Context) error {
 	l.w.signal()
 
 	debounce := time.NewTimer(l.w.cfg.Debounce)
+
 	debounce.Stop()
 	defer debounce.Stop()
+
 	rescan := time.NewTicker(l.w.cfg.Rescan)
 	defer rescan.Stop()
 
@@ -95,6 +97,7 @@ func (l *loop) run(ctx context.Context) error {
 			if !ok {
 				return fmt.Errorf("watch %s: %w", l.w.dir, errSourceClosed)
 			}
+
 			if l.handle(ev) {
 				debounce.Reset(l.w.cfg.Debounce)
 			}
@@ -102,6 +105,7 @@ func (l *loop) run(ctx context.Context) error {
 			if !ok {
 				return fmt.Errorf("watch %s: %w", l.w.dir, errSourceClosed)
 			}
+
 			l.w.log.Warn("file system watch error, rescanning", "dir", l.w.dir, "err", err)
 			l.w.signal()
 		case <-debounce.C:
@@ -131,17 +135,24 @@ func (l *loop) handle(ev fsnotify.Event) bool {
 func (l *loop) install() {
 	if err := l.src.Add(l.w.dir); err != nil {
 		if l.watching {
-			l.w.log.Warn("lost the directory watch, will retry on rescan", "dir", l.w.dir, "err", err)
+			l.w.log.Warn(
+				"lost the directory watch, will retry on rescan",
+				"dir", l.w.dir,
+				"err", err,
+			)
 		} else {
 			l.w.log.Warn("cannot watch directory, will retry on rescan", "dir", l.w.dir, "err", err)
 		}
+
 		l.watching = false
 
 		return
 	}
+
 	if !l.watching {
 		l.w.log.Debug("watching directory", "dir", l.w.dir)
 	}
+
 	l.watching = true
 }
 

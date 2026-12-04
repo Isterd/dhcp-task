@@ -55,20 +55,37 @@ type Observation struct {
 const maxNS = 3
 
 // classify applies the read-flow precedence of the spec to one file read.
-func classify(desired State, snap FileSnapshot, readErr error, applyPending bool, applyErr string) Observation {
+func classify(
+	desired State,
+	snap FileSnapshot,
+	readErr error,
+	applyPending bool,
+	applyErr string,
+) Observation {
 	o := Observation{
-		Desired: desired.Clone(), Applied: snap.Nameservers, FileExists: snap.Exists, ApplyPending: applyPending,
+		Desired:      desired.Clone(),
+		Applied:      snap.Nameservers,
+		FileExists:   snap.Exists,
+		ApplyPending: applyPending,
 	}
 	switch {
 	case snap.Symlink:
 		o.Status = StatusUnmanaged
-		o.Reason = fmt.Sprintf("resolv.conf is a symlink to %s; likely %s", snap.Target, owner(snap.Target))
+		o.Reason = fmt.Sprintf(
+			"resolv.conf is a symlink to %s; likely %s",
+			snap.Target,
+			owner(snap.Target),
+		)
 	case readErr != nil:
-		o.Status, o.FileExists, o.Reason = StatusUnknown, true, "cannot read resolv.conf: "+readErr.Error()
+		o.Status = StatusUnknown
+		o.FileExists = true
+		o.Reason = "cannot read resolv.conf: " + readErr.Error()
 	case !snap.Exists:
-		o.Status, o.Reason = StatusUnknown, "resolv.conf not found"
+		o.Status = StatusUnknown
+		o.Reason = "resolv.conf not found"
 	case desired.Generation == 0:
-		o.Status, o.Reason = StatusUnknown, "desired list is not set"
+		o.Status = StatusUnknown
+		o.Reason = "desired list is not set"
 	default:
 		o.Status, o.Reason = compare(desired.Servers, snap)
 		if applyPending {
@@ -82,14 +99,23 @@ func classify(desired State, snap FileSnapshot, readErr error, applyPending bool
 func compare(desired []netip.Addr, snap FileSnapshot) (SyncStatus, string) {
 	var reasons []string
 	if !slices.Equal(snap.Nameservers, desired) {
-		reasons = append(reasons, fmt.Sprintf("file has %s; expected %s", list(snap.Nameservers), list(desired)))
+		reasons = append(
+			reasons,
+			fmt.Sprintf("file has %s; expected %s", list(snap.Nameservers), list(desired)),
+		)
 	}
+
 	if len(snap.Nameservers) > maxNS {
-		reasons = append(reasons, fmt.Sprintf("%s ignored by glibc (MAXNS=%d)", list(snap.Nameservers[maxNS:]), maxNS))
+		reasons = append(
+			reasons,
+			fmt.Sprintf("%s ignored by glibc (MAXNS=%d)", list(snap.Nameservers[maxNS:]), maxNS),
+		)
 	}
+
 	for _, m := range snap.Malformed {
 		reasons = append(reasons, "malformed line: "+m)
 	}
+
 	if len(reasons) == 0 {
 		return StatusInSync, ""
 	}
@@ -114,6 +140,7 @@ func list(addrs []netip.Addr) string {
 	if len(addrs) == 0 {
 		return "no servers"
 	}
+
 	s := make([]string, len(addrs))
 	for i, a := range addrs {
 		s[i] = a.String()

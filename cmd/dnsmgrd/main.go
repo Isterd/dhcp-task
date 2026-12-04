@@ -20,6 +20,7 @@ func main() {
 func run(args []string, stderr io.Writer) int {
 	fl := flag.NewFlagSet("dnsmgrd", flag.ContinueOnError)
 	fl.SetOutput(stderr)
+
 	path := fl.String("config", "/etc/dnsmgr/config.yaml", "path to the config file")
 	if err := fl.Parse(args); err != nil {
 		return 2 //nolint:mnd // usage error
@@ -31,6 +32,7 @@ func run(args []string, stderr io.Writer) int {
 
 		return 1
 	}
+
 	log := newLogger(cfg.GetLog(), stderr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -42,6 +44,7 @@ func run(args []string, stderr io.Writer) int {
 
 		return 1
 	}
+
 	if err := a.run(ctx); err != nil {
 		log.Error("stopped with an error", "err", err)
 
@@ -53,7 +56,9 @@ func run(args []string, stderr io.Writer) int {
 
 func newLogger(cfg *configv1.Log, w io.Writer) *slog.Logger {
 	var level slog.Level
+
 	_ = level.UnmarshalText([]byte(cfg.GetLevel())) // validated in loadConfig
+
 	opts := &slog.HandlerOptions{Level: level}
 	if cfg.GetFormat() == "json" {
 		return slog.New(slog.NewJSONHandler(w, opts))

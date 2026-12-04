@@ -26,11 +26,21 @@ type readHandler struct {
 }
 
 func (h *readHandler) ListServers(
-	ctx context.Context, _ *dnsmgrv1.ListServersRequest,
+	ctx context.Context,
+	_ *dnsmgrv1.ListServersRequest,
 ) (*dnsmgrv1.ListServersResponse, error) {
 	o := h.svc.List(ctx)
 	r := &dnsmgrv1.ListServersResponse{}
-	fill(o, &r.Desired, &r.Applied, &r.Status, &r.StatusReason, &r.Generation, &r.LastExternalChangeAt, &r.ObservedAt)
+	fill(
+		o,
+		&r.Desired,
+		&r.Applied,
+		&r.Status,
+		&r.StatusReason,
+		&r.Generation,
+		&r.LastExternalChangeAt,
+		&r.ObservedAt,
+	)
 
 	return r, nil
 }
@@ -44,27 +54,49 @@ type writeHandler struct {
 }
 
 func (h *writeHandler) AddServers(
-	ctx context.Context, req *dnsmgrv1.AddServersRequest,
+	ctx context.Context,
+	req *dnsmgrv1.AddServersRequest,
 ) (*dnsmgrv1.AddServersResponse, error) {
 	o, err := h.svc.Add(ctx, addresses(req.GetServers()))
 	if err != nil {
 		return nil, h.fail(ctx, "AddServers", err)
 	}
+
 	r := &dnsmgrv1.AddServersResponse{}
-	fill(o, &r.Desired, &r.Applied, &r.Status, &r.StatusReason, &r.Generation, &r.LastExternalChangeAt, &r.ObservedAt)
+	fill(
+		o,
+		&r.Desired,
+		&r.Applied,
+		&r.Status,
+		&r.StatusReason,
+		&r.Generation,
+		&r.LastExternalChangeAt,
+		&r.ObservedAt,
+	)
 
 	return r, nil
 }
 
 func (h *writeHandler) RemoveServers(
-	ctx context.Context, req *dnsmgrv1.RemoveServersRequest,
+	ctx context.Context,
+	req *dnsmgrv1.RemoveServersRequest,
 ) (*dnsmgrv1.RemoveServersResponse, error) {
 	o, err := h.svc.Remove(ctx, addresses(req.GetServers()))
 	if err != nil {
 		return nil, h.fail(ctx, "RemoveServers", err)
 	}
+
 	r := &dnsmgrv1.RemoveServersResponse{}
-	fill(o, &r.Desired, &r.Applied, &r.Status, &r.StatusReason, &r.Generation, &r.LastExternalChangeAt, &r.ObservedAt)
+	fill(
+		o,
+		&r.Desired,
+		&r.Applied,
+		&r.Status,
+		&r.StatusReason,
+		&r.Generation,
+		&r.LastExternalChangeAt,
+		&r.ObservedAt,
+	)
 
 	return r, nil
 }
@@ -89,14 +121,25 @@ func addresses(servers []*dnsmgrv1.DnsServer) []string {
 }
 
 // fill writes an observation into the fields shared by the three responses.
-func fill(o dns.Observation, desired, applied *[]*dnsmgrv1.DnsServer, st *dnsmgrv1.SyncStatus,
-	reason *string, generation *uint64, lastExternal, observed **timestamppb.Timestamp,
+func fill(
+	o dns.Observation,
+	desired, applied *[]*dnsmgrv1.DnsServer,
+	st *dnsmgrv1.SyncStatus,
+	reason *string,
+	generation *uint64,
+	lastExternal, observed **timestamppb.Timestamp,
 ) {
-	*desired, *applied = servers(o.Desired.Servers), servers(o.Applied)
-	*st, *reason, *generation = syncStatus(o.Status), o.Reason, o.Desired.Generation
+	*desired = servers(o.Desired.Servers)
+	*applied = servers(o.Applied)
+
+	*st = syncStatus(o.Status)
+	*reason = o.Reason
+
+	*generation = o.Desired.Generation
 	if !o.LastExternalChangeAt.IsZero() {
 		*lastExternal = timestamppb.New(o.LastExternalChangeAt)
 	}
+
 	if !o.ObservedAt.IsZero() {
 		*observed = timestamppb.New(o.ObservedAt)
 	}

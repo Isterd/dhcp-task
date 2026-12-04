@@ -56,6 +56,7 @@ func encode(s dns.State) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	doc.Checksum = sum
 
 	out, err := json.MarshalIndent(doc, "", "  ")
@@ -71,12 +72,14 @@ func decode(r io.Reader) (dns.State, error) {
 	if err != nil {
 		return dns.State{}, fmt.Errorf("%w: %w", errRead, err)
 	}
+
 	if len(raw) > maxDocumentSize {
 		return dns.State{}, errTooLarge
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
+
 	var doc document
 	if err := dec.Decode(&doc); err != nil {
 		return dns.State{}, fmt.Errorf("parse state document: %w", err)
@@ -103,10 +106,12 @@ func verify(doc document) error {
 
 	want := doc.Checksum
 	doc.Checksum = ""
+
 	got, err := checksum(doc)
 	if err != nil {
 		return err
 	}
+
 	if got != want {
 		return fmt.Errorf("%w: stored %q, computed %q", errBadChecksum, want, got)
 	}
@@ -126,6 +131,7 @@ func toState(doc document) (dns.State, error) {
 		if err != nil {
 			return dns.State{}, fmt.Errorf("%w %q: %w", errInvalidServer, v, err)
 		}
+
 		s.Servers = append(s.Servers, a)
 	}
 
@@ -138,6 +144,7 @@ func checksum(doc document) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("marshal canonical state document: %w", err)
 	}
+
 	sum := sha256.Sum256(canonical)
 
 	return checksumPrefix + hex.EncodeToString(sum[:]), nil

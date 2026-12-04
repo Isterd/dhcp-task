@@ -21,15 +21,22 @@ const (
 
 func startReal(t *testing.T, path string) *watcher.Watcher {
 	t.Helper()
-	w := watcher.New(watcher.Config{Path: path, Debounce: 20 * time.Millisecond, Rescan: time.Hour},
-		func() (watcher.Source, error) { return watcher.NewFSNotify() }, slog.New(slog.DiscardHandler))
+
+	w := watcher.New(
+		watcher.Config{Path: path, Debounce: 20 * time.Millisecond, Rescan: time.Hour},
+		func() (watcher.Source, error) { return watcher.NewFSNotify() },
+		slog.New(slog.DiscardHandler),
+	)
 	ctx, cancel := context.WithCancel(t.Context())
+
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
+
 	t.Cleanup(func() {
 		cancel()
 		require.NoError(t, <-done)
 	})
+
 	select {
 	case <-w.Signals():
 	case <-time.After(eventually):
@@ -43,6 +50,7 @@ func startReal(t *testing.T, path string) *watcher.Watcher {
 // watcher through the real kernel.
 func TestWatcher_modes(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name  string
 		write func(t *testing.T, path string, old []byte)
@@ -57,6 +65,7 @@ func TestWatcher_modes(t *testing.T) {
 		}},
 		{name: "inplace_two_writes", write: func(t *testing.T, path string, _ []byte) {
 			t.Helper()
+
 			pause := make(chan struct{})
 			close(pause)
 			watchertest.InPlacePartial(t, path, watchertest.Content(t, "10.0.0.2"), 10, pause)
@@ -106,6 +115,10 @@ func TestWatchertest_content(t *testing.T) {
 	t.Parallel()
 	old := watchertest.Content(t, "10.0.0.1", "10.0.0.2")
 
-	require.Equal(t, "search corp.example\nnameserver 10.0.0.1\nnameserver 10.0.0.2\n", string(watchertest.NoDNS(t, old)))
+	require.Equal(
+		t,
+		"search corp.example\nnameserver 10.0.0.1\nnameserver 10.0.0.2\n",
+		string(watchertest.NoDNS(t, old)),
+	)
 	require.Equal(t, "search example.com\n", string(watchertest.WipeDNS(t, old)))
 }

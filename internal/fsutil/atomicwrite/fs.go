@@ -36,76 +36,78 @@ var _ FS = OS{}
 
 // CreateTemp is the os package call of the same name.
 func (OS) CreateTemp(dir, pattern string) (File, error) {
-	return os.CreateTemp(dir, pattern) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.CreateTemp(dir, pattern)
 }
 
 // OpenFile is the os package call of the same name.
 func (OS) OpenFile(name string, flag int, perm fs.FileMode) (File, error) {
-	return os.OpenFile(name, flag, perm) //nolint:wrapcheck,gosec // thin adapter; the path comes from config
+	return os.OpenFile(name, flag, perm)
 }
 
 // Open is the os package call of the same name.
 func (OS) Open(name string) (fs.File, error) {
-	return os.Open(name) //nolint:wrapcheck,gosec // thin adapter; the path comes from config
+	return os.Open(name)
 }
 
 // Stat is the os package call of the same name.
 func (OS) Stat(name string) (fs.FileInfo, error) {
-	return os.Stat(name) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.Stat(name)
 }
 
 // Mkdir is the os package call of the same name.
 func (OS) Mkdir(name string, perm fs.FileMode) error {
-	return os.Mkdir(name, perm) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.Mkdir(name, perm)
 }
 
 // MkdirAll is the os package call of the same name.
 func (OS) MkdirAll(name string, perm fs.FileMode) error {
-	return os.MkdirAll(name, perm) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.MkdirAll(name, perm)
 }
 
 // OpenRead opens read-only with extra flags.
 func (OS) OpenRead(name string, flag int) (fs.File, error) {
-	return os.OpenFile(name, os.O_RDONLY|flag, 0) //nolint:wrapcheck,gosec // thin adapter; the path comes from config
+	return os.OpenFile(name, os.O_RDONLY|flag, 0)
 }
 
 // Readlink is the os package call of the same name.
 func (OS) Readlink(name string) (string, error) {
-	return os.Readlink(name) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.Readlink(name)
 }
 
 // Lstat is the os package call of the same name.
 func (OS) Lstat(name string) (fs.FileInfo, error) {
-	return os.Lstat(name) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.Lstat(name)
 }
 
 // Rename is the os package call of the same name.
 func (OS) Rename(oldpath, newpath string) error {
-	return os.Rename(oldpath, newpath) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.Rename(oldpath, newpath)
 }
 
 // Remove is the os package call of the same name.
 func (OS) Remove(name string) error {
-	return os.Remove(name) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.Remove(name)
 }
 
 // ReadDir is the os package call of the same name.
 func (OS) ReadDir(name string) ([]fs.DirEntry, error) {
-	return os.ReadDir(name) //nolint:wrapcheck // thin adapter; callers wrap with context
+	return os.ReadDir(name)
 }
 
 // SyncDir fsyncs a directory so a rename inside it survives power loss.
 func (OS) SyncDir(dir string) error {
-	d, err := os.Open(dir) //nolint:gosec // the directory comes from config
+	d, err := os.Open(dir)
 	if err != nil {
 		return fmt.Errorf("open dir %s: %w", dir, err)
 	}
 
 	syncErr := d.Sync()
 	closeErr := d.Close()
+
 	if syncErr != nil {
 		return fmt.Errorf("sync dir %s: %w", dir, syncErr)
 	}
+
 	if closeErr != nil {
 		return fmt.Errorf("close dir %s: %w", dir, closeErr)
 	}

@@ -47,30 +47,56 @@ func stack(t *testing.T, policy reconciler.Policy) (*dns.Service, string) {
 	path := filepath.Join(root, "etc", "resolv.conf")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.Mkdir(filepath.Join(root, "backup"), 0o750))
+
 	log := slog.New(slog.DiscardHandler)
 
 	store := storage.New(storage.Config{
-		StateDir: filepath.Join(root, "state"), BackupDir: filepath.Join(root, "backup"), BackupRequired: true,
+		StateDir: filepath.Join(
+			root,
+			"state",
+		), BackupDir: filepath.Join(
+			root,
+			"backup",
+		), BackupRequired: true,
 	}, atomicwrite.OS{}, time.Now, log)
 	state, err := store.Load(t.Context())
 	require.NoError(t, err)
 	rf, err := resolvfile.New(path, resolvfile.ModeAuto, atomicwrite.OS{}, log)
 	require.NoError(t, err)
-	svc := dns.New(dns.Config{MaxServers: 3, BackupRequired: true}, state, store, dnsfile.New(rf), time.Now, log)
+
+	svc := dns.New(
+		dns.Config{MaxServers: 3, BackupRequired: true},
+		state,
+		store,
+		dnsfile.New(rf),
+		time.Now,
+		log,
+	)
 	_, err = svc.Add(t.Context(), []string{"10.0.0.1"})
 	require.NoError(t, err)
 
-	w := watcher.New(watcher.Config{Path: path, Debounce: 20 * time.Millisecond, Rescan: time.Hour},
-		func() (watcher.Source, error) { return watcher.NewFSNotify() }, log)
+	w := watcher.New(
+		watcher.Config{Path: path, Debounce: 20 * time.Millisecond, Rescan: time.Hour},
+		func() (watcher.Source, error) { return watcher.NewFSNotify() },
+		log,
+	)
 	wrapped := &started{Service: svc, ready: make(chan struct{})}
-	r, err := reconciler.New(reconciler.Config{Policy: policy, CheckInterval: time.Hour},
-		wrapped, nopHealth{}, w.Signals(), time.Now, log)
+	r, err := reconciler.New(
+		reconciler.Config{Policy: policy, CheckInterval: time.Hour},
+		wrapped,
+		nopHealth{},
+		w.Signals(),
+		time.Now,
+		log,
+	)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{}, 2)
+
 	go func() { _ = w.Run(ctx); done <- struct{}{} }()
 	go func() { _ = r.Run(ctx); done <- struct{}{} }()
+
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -85,6 +111,7 @@ func stack(t *testing.T, policy reconciler.Policy) (*dns.Service, string) {
 // report it is only recorded.
 func TestReconciler_enforceModes(t *testing.T) {
 	t.Parallel()
+
 	modes := map[string]func(t *testing.T, path string){
 		"rename": func(t *testing.T, p string) {
 			t.Helper()
@@ -133,7 +160,8 @@ func TestReconciler_enforceModes(t *testing.T) {
 
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(path) //nolint:gosec // test file under t.TempDir()
+
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 
 	return b

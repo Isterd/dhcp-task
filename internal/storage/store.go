@@ -85,6 +85,7 @@ func (s *Store) BackupAvailable(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("check backup: %w", err)
 	}
+
 	if err := s.checkBackupDir(); err != nil {
 		return fmt.Errorf("%w: %w", dns.ErrBackupUnavailable, err)
 	}
@@ -103,6 +104,7 @@ func (s *Store) Load(ctx context.Context) (dns.State, error) {
 	if err := s.ensureStateDir(); err != nil {
 		s.log.Warn("cannot create state dir", "path", s.cfg.StateDir, "err", err)
 	}
+
 	backupWritable := s.BackupAvailable(ctx) == nil
 	s.removeStale(filepath.Join(s.backupSub(), probeBase))
 
@@ -110,20 +112,30 @@ func (s *Store) Load(ctx context.Context) (dns.State, error) {
 	backup := s.readCopy(s.BackupPath(), true)
 
 	if err := refuseLoad(primary, backup); err != nil {
-		return dns.State{}, fmt.Errorf("primary %s, backup %s: %w", primary.describe(), backup.describe(), err)
+		return dns.State{}, fmt.Errorf(
+			"primary %s, backup %s: %w",
+			primary.describe(),
+			backup.describe(),
+			err,
+		)
 	}
 
 	chosen, conflict, ok := pick(primary, backup, s.log)
 	if !ok {
-		s.log.Warn("no valid state copy, starting with empty desired state",
-			"primary", primary.describe(), "backup", backup.describe())
+		s.log.Warn(
+			"no valid state copy, starting with empty desired state",
+			"primary", primary.describe(),
+			"backup", backup.describe(),
+		)
 		s.setAside(primary)
 		s.setAside(backup)
 
 		return dns.State{}, nil
 	}
+
 	if conflict {
-		backup.valid, backup.err = false, errConflict
+		backup.valid = false
+		backup.err = errConflict
 	}
 
 	s.heal(primary, chosen, true)
@@ -149,6 +161,7 @@ func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (
 	if err := s.ensureStateDir(); err != nil {
 		return cur, fmt.Errorf("write primary state: %w", err)
 	}
+
 	if err := s.writeCopy(s.PrimaryPath(), next); err != nil {
 		err = fmt.Errorf("write primary state: %w", err)
 		if errors.Is(err, atomicwrite.ErrNotDurable) {
@@ -159,14 +172,21 @@ func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (
 	}
 
 	if skip != nil {
-		s.log.Warn("backup unavailable, state written to primary only",
-			"generation", next.Generation, "err", skip)
+		s.log.Warn(
+			"backup unavailable, state written to primary only",
+			"generation", next.Generation,
+			"err", skip,
+		)
 
 		return next, nil
 	}
 
 	if err := s.writeCopy(s.BackupPath(), next); err != nil {
-		return s.compensate(cur, next, fmt.Errorf("%w: write backup: %w", dns.ErrBackupUnavailable, err))
+		return s.compensate(
+			cur,
+			next,
+			fmt.Errorf("%w: write backup: %w", dns.ErrBackupUnavailable, err),
+		)
 	}
 
 	return next, nil
@@ -183,6 +203,7 @@ func (s *Store) HealBackup(ctx context.Context, cur dns.State) error {
 	if err != nil {
 		return backupErr(err)
 	}
+
 	switch {
 	case c.missing && cur.Generation == 0:
 		return nil
@@ -193,10 +214,17 @@ func (s *Store) HealBackup(ctx context.Context, cur dns.State) error {
 	if c.suspect {
 		s.setAside(c.copyResult)
 	}
+
 	if err := s.writeCopy(s.BackupPath(), cur); err != nil {
 		return fmt.Errorf("%w: heal backup copy: %w", dns.ErrBackupUnavailable, err)
 	}
-	s.log.Info("backup copy healed", "path", s.BackupPath(), "generation", cur.Generation, "was", c.describe())
+
+	s.log.Info(
+		"backup copy healed",
+		"path", s.BackupPath(),
+		"generation", cur.Generation,
+		"was", c.describe(),
+	)
 
 	return nil
 }
@@ -221,7 +249,8 @@ func (s *Store) precheck(ctx context.Context, cur dns.State) (skip, err error) {
 		backup, err = s.inspect(s.BackupPath(), cur)
 		switch {
 		case errors.Is(err, errCopyUnreadable) && !s.cfg.BackupRequired:
-			skip, backup = backupErr(err), backupCheck{}
+			skip = backupErr(err)
+			backup = backupCheck{}
 		case err != nil:
 			return nil, backupErr(err)
 		}
@@ -258,11 +287,22 @@ func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
 	case c.newer:
 		return backupCheck{}, fmt.Errorf("%w: %w: %w", dns.ErrStateCorrupted, errDowngrade, c.err)
 	case c.valid && c.state.Generation > cur.Generation:
-		return backupCheck{}, fmt.Errorf("%w: %w: %s at generation %d, loaded %d; restart to recover from it",
-			dns.ErrStateCorrupted, errCopyAhead, path, c.state.Generation, cur.Generation)
+		return backupCheck{}, fmt.Errorf(
+			"%w: %w: %s at generation %d, loaded %d; restart to recover from it",
+			dns.ErrStateCorrupted,
+			errCopyAhead,
+			path,
+			c.state.Generation,
+			cur.Generation,
+		)
 	case c.valid && c.state.Generation == cur.Generation && !sameState(c.state, cur):
-		s.log.Error("state copy has the loaded generation but different content",
-			"path", path, "generation", cur.Generation, "copy", c.state.Servers, "loaded", cur.Servers)
+		s.log.Error(
+			"state copy has the loaded generation but different content",
+			"path", path,
+			"generation", cur.Generation,
+			"copy", c.state.Servers,
+			"loaded", cur.Servers,
+		)
 		c.err = errConflict
 
 		return backupCheck{copyResult: c, suspect: true}, nil
@@ -278,13 +318,27 @@ func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
 func (s *Store) compensate(cur, rejected dns.State, cause error) (dns.State, error) {
 	back := s.stamp(cur.Servers, rejected.Generation+1)
 	if err := s.writeCopy(s.PrimaryPath(), back); err != nil {
-		s.log.Error("compensating write failed, state copies diverged",
-			"rejected_generation", rejected.Generation, "cause", cause, "err", err)
+		s.log.Error(
+			"compensating write failed, state copies diverged",
+			"rejected_generation", rejected.Generation,
+			"cause", cause,
+			"err", err,
+		)
 
-		return dns.State{}, fmt.Errorf("%w: %w; compensating write: %w", dns.ErrStateCorrupted, cause, err)
+		return dns.State{}, fmt.Errorf(
+			"%w: %w; compensating write: %w",
+			dns.ErrStateCorrupted,
+			cause,
+			err,
+		)
 	}
-	s.log.Warn("write failed, change rolled back",
-		"rejected_generation", rejected.Generation, "generation", back.Generation, "err", cause)
+
+	s.log.Warn(
+		"write failed, change rolled back",
+		"rejected_generation", rejected.Generation,
+		"generation", back.Generation,
+		"err", cause,
+	)
 
 	return back, cause
 }
@@ -303,13 +357,26 @@ func (s *Store) heal(c copyResult, chosen dns.State, writable bool) {
 	if !writable || c.unreadable || (c.valid && sameState(c.state, chosen)) {
 		return
 	}
+
 	s.setAside(c)
+
 	if err := s.writeCopy(c.path, chosen); err != nil {
-		s.log.Warn("cannot heal state copy", "path", c.path, "generation", chosen.Generation, "err", err)
+		s.log.Warn(
+			"cannot heal state copy",
+			"path", c.path,
+			"generation", chosen.Generation,
+			"err", err,
+		)
 
 		return
 	}
-	s.log.Info("state copy healed", "path", c.path, "generation", chosen.Generation, "was", c.describe())
+
+	s.log.Info(
+		"state copy healed",
+		"path", c.path,
+		"generation", chosen.Generation,
+		"was", c.describe(),
+	)
 }
 
 func (s *Store) checkBackupDir() error {
@@ -317,9 +384,11 @@ func (s *Store) checkBackupDir() error {
 	if err != nil {
 		return fmt.Errorf("stat backup dir: %w", err)
 	}
+
 	if !info.IsDir() {
 		return fmt.Errorf("backup dir %s: %w", s.cfg.BackupDir, errNotDir)
 	}
+
 	if s.cfg.RequireMountpoint {
 		if err := s.checkMountpoint(info); err != nil {
 			return err
@@ -334,8 +403,10 @@ func (s *Store) checkBackupDir() error {
 	if err != nil {
 		return fmt.Errorf("backup dir not writable: %w", err)
 	}
+
 	name := probe.Name()
 	closeErr := probe.Close()
+
 	removeErr := s.fsys.Remove(name)
 	if err := errors.Join(closeErr, removeErr); err != nil {
 		return fmt.Errorf("backup write probe: %w", err)
@@ -359,6 +430,7 @@ func (s *Store) ensureBackupSub() error {
 		if err != nil {
 			return fmt.Errorf("stat backup subdir: %w", err)
 		}
+
 		if !info.IsDir() {
 			return fmt.Errorf("backup subdir %s: %w", sub, errNotDir)
 		}
@@ -369,11 +441,14 @@ func (s *Store) ensureBackupSub() error {
 
 func (s *Store) checkMountpoint(info fs.FileInfo) error {
 	dir := s.cfg.BackupDir
+
 	parent, err := s.fsys.Stat(filepath.Dir(filepath.Clean(dir)))
 	if err != nil {
 		return fmt.Errorf("stat parent of backup dir: %w", err)
 	}
+
 	st, ok1 := info.Sys().(*syscall.Stat_t)
+
 	pst, ok2 := parent.Sys().(*syscall.Stat_t)
 	switch {
 	case !ok1 || !ok2:
@@ -393,6 +468,7 @@ func (s *Store) ensureStateDir() error {
 	if err := s.fsys.MkdirAll(s.cfg.StateDir, dirPerm); err != nil {
 		return fmt.Errorf("create state dir: %w", err)
 	}
+
 	if err := s.fsys.SyncDir(filepath.Dir(filepath.Clean(s.cfg.StateDir))); err != nil {
 		return fmt.Errorf("sync parent of state dir: %w", err)
 	}
@@ -405,6 +481,7 @@ func (s *Store) writeCopy(path string, st dns.State) error {
 	if err != nil {
 		return err
 	}
+
 	if err := s.w.Replace(path, data, filePerm); err != nil {
 		return fmt.Errorf("write state copy: %w", err)
 	}
@@ -449,6 +526,7 @@ func (s *Store) readCopy(path string, removeStale bool) copyResult {
 	case err != nil:
 		return copyResult{path: path, unreadable: true, err: err}
 	}
+
 	defer func() { _ = f.Close() }()
 
 	st, err := decode(f)
@@ -479,24 +557,29 @@ func (s *Store) setAside(c copyResult) {
 	if c.missing || c.unreadable {
 		return
 	}
+
 	base := c.path + ".corrupt-" + strconv.FormatInt(s.now().Unix(), 10)
 	for i := range maxAsideTries {
 		dst := base
 		if i > 0 {
 			dst += "-" + strconv.Itoa(i)
 		}
+
 		if _, err := s.fsys.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
+
 		if err := s.fsys.Rename(c.path, dst); err != nil {
 			s.log.Warn("cannot set aside state copy", "path", c.path, "err", err)
 
 			return
 		}
+
 		s.log.Warn("state copy set aside", "path", c.path, "moved_to", dst, "reason", c.err)
 
 		return
 	}
+
 	s.log.Warn("cannot set aside state copy", "path", c.path, "err", errNoFreeName)
 }
 
@@ -504,6 +587,7 @@ func refuseLoad(primary, backup copyResult) error {
 	if primary.newer || backup.newer {
 		return fmt.Errorf("load state: %w", errDowngrade)
 	}
+
 	if !primary.valid && !backup.valid && (primary.unreadable || backup.unreadable) {
 		return fmt.Errorf("load state: %w", errUnreadable)
 	}
@@ -516,13 +600,20 @@ func refuseLoad(primary, backup copyResult) error {
 func pick(primary, backup copyResult, log *slog.Logger) (dns.State, bool, bool) {
 	switch {
 	case primary.valid && backup.valid:
-		if primary.state.Generation == backup.state.Generation && !sameState(primary.state, backup.state) {
-			log.Error("state copies have the same generation but different content, keeping primary",
+		if primary.state.Generation == backup.state.Generation && !sameState(
+			primary.state,
+			backup.state,
+		) {
+			log.Error(
+				"state copies have the same generation but different content, keeping primary",
 				"generation", primary.state.Generation,
-				"primary", primary.state.Servers, "backup", backup.state.Servers)
+				"primary", primary.state.Servers,
+				"backup", backup.state.Servers,
+			)
 
 			return primary.state, true, true
 		}
+
 		if backup.state.Generation > primary.state.Generation {
 			return backup.state, false, true
 		}

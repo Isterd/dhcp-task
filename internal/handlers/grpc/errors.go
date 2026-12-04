@@ -66,18 +66,30 @@ func toStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 	if inv, ok := errors.AsType[*dns.InvalidServerError](err); ok {
 		return invalidArgument(fmt.Sprintf("servers[%d].address", inv.Index), inv.Reason)
 	}
+
 	if errors.Is(err, dns.ErrNoServers) {
 		return invalidArgument("servers", err.Error())
 	}
+
 	if code, reason, ok := reasonOf(err); ok {
 		level := slog.LevelInfo
+
 		switch {
 		case code == codes.Internal:
 			level = slog.LevelError
 		case code == codes.FailedPrecondition && reason != dnsmgrv1.ErrorReason_TOO_MANY_SERVERS:
 			level = slog.LevelWarn
 		}
-		log.Log(ctx, level, "request failed", "method", method, "reason", reason.String(), "err", err)
+
+		log.Log(
+			ctx,
+			level,
+			"request failed",
+			"method", method,
+			"reason", reason.String(),
+			"err", err,
+		)
+
 		info := &errdetails.ErrorInfo{Reason: reason.String(), Domain: errorDomain}
 		if ae, ok := errors.AsType[*dns.ApplyError](err); ok {
 			info.Metadata = map[string]string{"generation": strconv.FormatUint(ae.Generation, 10)}
@@ -85,25 +97,29 @@ func toStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 
 		return withDetails(status.New(code, clientMessage(reason, err)), info)
 	}
+
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return status.FromContextError(err).Err() //nolint:wrapcheck // a gRPC status goes to the client as is
+		return status.FromContextError(err).Err()
 	}
+
 	log.ErrorContext(ctx, "request failed", "method", method, "err", err)
 
 	return status.Error(codes.Internal, "internal error")
 }
 
 func invalidArgument(field, description string) error {
-	return withDetails(status.New(codes.InvalidArgument, field+": "+description),
+	return withDetails(
+		status.New(codes.InvalidArgument, field+": "+description),
 		&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{
 			{Field: field, Description: description},
-		}})
+		}},
+	)
 }
 
 func withDetails(st *status.Status, details ...protoadapt.MessageV1) error {
 	if withD, err := st.WithDetails(details...); err == nil {
-		return withD.Err() //nolint:wrapcheck // a gRPC status goes to the client as is
+		return withD.Err()
 	}
 
-	return st.Err() //nolint:wrapcheck // a gRPC status goes to the client as is
+	return st.Err()
 }

@@ -32,9 +32,11 @@ func (*recorder) Enabled(context.Context, slog.Level) bool { return true }
 func (r *recorder) Handle(_ context.Context, rec slog.Record) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	if r.levels == nil {
 		r.levels = map[slog.Level]int{}
 	}
+
 	r.levels[rec.Level]++
 
 	return nil
@@ -71,6 +73,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) file(t *testing.T, mode resolvfile.Mode) *resolvfile.File {
 	t.Helper()
+
 	f, err := resolvfile.New(e.path, mode, e.fsys, slog.New(e.log))
 	require.NoError(t, err)
 
@@ -85,6 +88,7 @@ func (e *env) write(t *testing.T, content string, perm fs.FileMode) {
 
 func (e *env) read(t *testing.T) string {
 	t.Helper()
+
 	b, err := os.ReadFile(e.path)
 	require.NoError(t, err)
 
@@ -93,10 +97,17 @@ func (e *env) read(t *testing.T) string {
 
 func (e *env) assertNoTemp(t *testing.T) {
 	t.Helper()
+
 	entries, err := os.ReadDir(e.dir)
 	require.NoError(t, err)
+
 	for _, en := range entries {
-		assert.False(t, strings.HasSuffix(en.Name(), ".tmp"), "temp file left behind: %s", en.Name())
+		assert.False(
+			t,
+			strings.HasSuffix(en.Name(), ".tmp"),
+			"temp file left behind: %s",
+			en.Name(),
+		)
 	}
 }
 
@@ -108,7 +119,9 @@ func renameErr(errno syscall.Errno) error {
 // file, a symlink owned by another subsystem and a dangling symlink.
 func TestRead(t *testing.T) {
 	t.Parallel()
+
 	const content = "nameserver 10.0.0.1\n"
+
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, e *env)
@@ -139,6 +152,7 @@ func TestRead(t *testing.T) {
 			name: "symlink",
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
+
 				target := filepath.Join(e.dir, "stub-resolv.conf")
 				require.NoError(t, os.WriteFile(target, []byte(content), 0o600))
 				require.NoError(t, os.Symlink("stub-resolv.conf", e.path))
@@ -175,6 +189,7 @@ func TestRead(t *testing.T) {
 
 func TestRead_errors(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, e *env)
@@ -209,6 +224,7 @@ func TestRead_errors(t *testing.T) {
 			name: "fifo_behind_symlink",
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
+
 				fifo := filepath.Join(e.dir, "fifo")
 				require.NoError(t, syscall.Mkfifo(fifo, 0o644))
 				require.NoError(t, os.Symlink(fifo, e.path))
@@ -242,8 +258,13 @@ func TestRead_errors(t *testing.T) {
 			snap, err := e.file(t, resolvfile.ModeAuto).Read(t.Context())
 
 			require.ErrorIs(t, err, tt.want)
+
 			if strings.Contains(tt.name, "symlink") {
-				assert.True(t, snap.Symlink, "a link stays reported even if its target is unreadable")
+				assert.True(
+					t,
+					snap.Symlink,
+					"a link stays reported even if its target is unreadable",
+				)
 			}
 		})
 	}
@@ -251,6 +272,7 @@ func TestRead_errors(t *testing.T) {
 
 func TestNew_unknownMode(t *testing.T) {
 	t.Parallel()
+
 	_, err := resolvfile.New("x", "copy", atomicwrite.OS{}, slog.New(slog.DiscardHandler))
 
 	require.ErrorIs(t, err, resolvfile.ErrUnknownMode)
@@ -260,6 +282,7 @@ func TestNew_unknownMode(t *testing.T) {
 // with EBUSY fails instead of falling back.
 func TestApply_modes(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		mode      resolvfile.Mode
 		sameInode bool
@@ -275,6 +298,7 @@ func TestApply_modes(t *testing.T) {
 			e.write(t, "search example.com\nnameserver 10.0.0.1\n", 0o644)
 			before, err := os.Stat(e.path)
 			require.NoError(t, err)
+
 			const content = "search example.com\nnameserver 10.0.0.2\n"
 
 			fp, err := e.file(t, tt.mode).Apply(t.Context(), []byte(content))
@@ -295,7 +319,10 @@ func TestApply_modes(t *testing.T) {
 		e.write(t, "nameserver 10.0.0.1\n", 0o644)
 		e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(syscall.EBUSY))
 
-		_, err := e.file(t, resolvfile.ModeRename).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+		_, err := e.file(t, resolvfile.ModeRename).Apply(
+			t.Context(),
+			[]byte("nameserver 10.0.0.2\n"),
+		)
 
 		require.ErrorIs(t, err, syscall.EBUSY)
 		assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
@@ -308,6 +335,7 @@ func TestApply_modes(t *testing.T) {
 // temp file cannot be created (EROFS). One Warn for the process lifetime.
 func TestApply_renameFallback(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name string
 		op   atomicwritetest.Op
@@ -328,10 +356,12 @@ func TestApply_renameFallback(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.write(t, "nameserver 10.0.0.1\n", 0o640)
+
 			at, injected := tt.err(e)
 			for n := 1; n <= 3; n++ {
 				e.fsys.FailPath(tt.op, at, n, injected)
 			}
+
 			f := e.file(t, resolvfile.ModeAuto)
 			before, err := os.Stat(e.path)
 			require.NoError(t, err)
@@ -345,7 +375,11 @@ func TestApply_renameFallback(t *testing.T) {
 
 			after, err := os.Stat(e.path)
 			require.NoError(t, err)
-			assert.True(t, os.SameFile(before, after), "fallback writes the bind-mounted inode itself")
+			assert.True(
+				t,
+				os.SameFile(before, after),
+				"fallback writes the bind-mounted inode itself",
+			)
 			assert.Equal(t, fs.FileMode(0o640), after.Mode().Perm())
 			assert.Equal(t, 1, e.log.count(slog.LevelWarn))
 			e.assertNoTemp(t)
@@ -396,6 +430,7 @@ func TestRead_flags(t *testing.T) {
 // REQ-10: other rename errors are not a bind mount: no fallback, no Warn.
 func TestApply_noFallback(t *testing.T) {
 	t.Parallel()
+
 	for _, errno := range []syscall.Errno{syscall.EACCES, syscall.EPERM, syscall.ENOSPC} {
 		t.Run(errno.Error(), func(t *testing.T) {
 			t.Parallel()
@@ -403,7 +438,10 @@ func TestApply_noFallback(t *testing.T) {
 			e.write(t, "nameserver 10.0.0.1\n", 0o644)
 			e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(errno))
 
-			_, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+			_, err := e.file(t, resolvfile.ModeAuto).Apply(
+				t.Context(),
+				[]byte("nameserver 10.0.0.2\n"),
+			)
 
 			require.ErrorIs(t, err, errno)
 			assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
@@ -419,6 +457,7 @@ func TestApply_noFallback(t *testing.T) {
 // the truncated file it can leave.
 func TestApply_fallbackFails(t *testing.T) {
 	t.Parallel()
+
 	for _, op := range []atomicwritetest.Op{atomicwritetest.OpOpenFile, atomicwritetest.OpWrite, atomicwritetest.OpSync} {
 		t.Run(string(op), func(t *testing.T) {
 			t.Parallel()
@@ -427,7 +466,10 @@ func TestApply_fallbackFails(t *testing.T) {
 			e.fsys.FailPath(atomicwritetest.OpRename, e.path, 1, renameErr(syscall.EBUSY)).
 				FailPath(op, e.path, 1, syscall.EIO)
 
-			fp, err := e.file(t, resolvfile.ModeAuto).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
+			fp, err := e.file(t, resolvfile.ModeAuto).Apply(
+				t.Context(),
+				[]byte("nameserver 10.0.0.2\n"),
+			)
 
 			require.ErrorIs(t, err, syscall.EIO)
 			assert.Empty(t, fp)
@@ -440,6 +482,7 @@ func TestApply_fallbackFails(t *testing.T) {
 // new file gets 0644.
 func TestApply_preservesMode(t *testing.T) {
 	t.Parallel()
+
 	for _, mode := range []resolvfile.Mode{resolvfile.ModeRename, resolvfile.ModeInPlace} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
@@ -447,6 +490,7 @@ func TestApply_preservesMode(t *testing.T) {
 			e.write(t, "nameserver 10.0.0.1\n", 0o640)
 			before, err := os.Stat(e.path)
 			require.NoError(t, err)
+
 			st, ok := before.Sys().(*syscall.Stat_t)
 			require.True(t, ok)
 
@@ -459,6 +503,7 @@ func TestApply_preservesMode(t *testing.T) {
 			ast, ok := after.Sys().(*syscall.Stat_t)
 			require.True(t, ok)
 			assert.Equal(t, [2]uint32{st.Uid, st.Gid}, [2]uint32{ast.Uid, ast.Gid})
+
 			if mode == resolvfile.ModeRename {
 				want := atomicwritetest.Owner{UID: int(st.Uid), GID: int(st.Gid)}
 				assert.Equal(t, []atomicwritetest.Owner{want}, e.fsys.Chowns())
@@ -481,6 +526,7 @@ func TestApply_preservesMode(t *testing.T) {
 // REQ-9: a symlink is never written, in any mode.
 func TestApply_symlink(t *testing.T) {
 	t.Parallel()
+
 	for _, mode := range []resolvfile.Mode{resolvfile.ModeAuto, resolvfile.ModeRename, resolvfile.ModeInPlace} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
@@ -492,7 +538,7 @@ func TestApply_symlink(t *testing.T) {
 			_, err := e.file(t, mode).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
 
 			require.ErrorIs(t, err, resolvfile.ErrSymlink)
-			b, err := os.ReadFile(target) //nolint:gosec // test file under t.TempDir()
+			b, err := os.ReadFile(target)
 			require.NoError(t, err)
 			assert.Equal(t, "nameserver 127.0.0.53\n", string(b))
 		})
@@ -506,6 +552,7 @@ func TestApply_symlink(t *testing.T) {
 // limitations.
 func TestApply_inplaceNoFollow(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name   string
 		mode   resolvfile.Mode
@@ -523,6 +570,7 @@ func TestApply_inplaceNoFollow(t *testing.T) {
 			target := filepath.Join(e.dir, "stub-resolv.conf")
 			require.NoError(t, os.WriteFile(target, []byte("nameserver 127.0.0.53\n"), 0o600))
 			require.NoError(t, os.Symlink(target, e.path))
+
 			for n := 1; n <= tt.hidden; n++ {
 				e.fsys.FailPath(atomicwritetest.OpLstat, e.path, n, fs.ErrNotExist)
 			}
@@ -530,9 +578,10 @@ func TestApply_inplaceNoFollow(t *testing.T) {
 			_, err := e.file(t, tt.mode).Apply(t.Context(), []byte("nameserver 10.0.0.2\n"))
 
 			require.ErrorIs(t, err, tt.want)
-			b, err := os.ReadFile(target) //nolint:gosec // test file under t.TempDir()
+			b, err := os.ReadFile(target)
 			require.NoError(t, err)
 			assert.Equal(t, "nameserver 127.0.0.53\n", string(b))
+
 			info, err := os.Lstat(e.path)
 			require.NoError(t, err)
 			assert.Equal(t, fs.ModeSymlink, info.Mode().Type(), "the link must stay a link")

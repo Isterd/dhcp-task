@@ -79,9 +79,20 @@ func Run(args []string, out, errOut io.Writer, dial Dial) int {
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().StringVar(&o.socket, "socket", defaultSocket, "dnsmgrd unix socket")
-	root.PersistentFlags().StringVar(&o.addr, "addr", "", "dnsmgrd TCP address host:port (instead of --socket)")
+	root.PersistentFlags().StringVar(
+		&o.addr,
+		"addr",
+		"",
+		"dnsmgrd TCP address host:port (instead of --socket)",
+	)
 	root.PersistentFlags().DurationVar(&o.timeout, "timeout", defaultTimeout, "request timeout")
-	root.PersistentFlags().StringVarP(&o.output, "output", "o", "table", "output format: table or json")
+	root.PersistentFlags().StringVarP(
+		&o.output,
+		"output",
+		"o",
+		"table",
+		"output format: table or json",
+	)
 	root.MarkFlagsMutuallyExclusive("socket", "addr")
 
 	list := &cobra.Command{
@@ -89,7 +100,10 @@ func Run(args []string, out, errOut io.Writer, dial Dial) int {
 		Short: "Show desired and applied servers and the sync status",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return o.call(cmd.Context(), func(ctx context.Context, c *dnsclient.Client) (dnsclient.State, error) {
+			return o.call(cmd.Context(), func(
+				ctx context.Context,
+				c *dnsclient.Client,
+			) (dnsclient.State, error) {
 				return c.List(ctx)
 			})
 		},
@@ -99,7 +113,10 @@ func Run(args []string, out, errOut io.Writer, dial Dial) int {
 		Short: "Append DNS servers, in the given order",
 		Args:  addresses,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.call(cmd.Context(), func(ctx context.Context, c *dnsclient.Client) (dnsclient.State, error) {
+			return o.call(cmd.Context(), func(
+				ctx context.Context,
+				c *dnsclient.Client,
+			) (dnsclient.State, error) {
 				return c.Add(ctx, args)
 			})
 		},
@@ -109,7 +126,10 @@ func Run(args []string, out, errOut io.Writer, dial Dial) int {
 		Short: "Remove DNS servers",
 		Args:  addresses,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.call(cmd.Context(), func(ctx context.Context, c *dnsclient.Client) (dnsclient.State, error) {
+			return o.call(cmd.Context(), func(
+				ctx context.Context,
+				c *dnsclient.Client,
+			) (dnsclient.State, error) {
 				return c.Remove(ctx, args)
 			})
 		},
@@ -123,6 +143,7 @@ func Run(args []string, out, errOut io.Writer, dial Dial) int {
 	if err == nil {
 		return ExitOK
 	}
+
 	_, _ = fmt.Fprintln(errOut, "dnsctl:", message(err))
 	if _, ok := errors.AsType[*opError](err); ok {
 		return ExitError
@@ -135,6 +156,7 @@ func addresses(_ *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return errNoAddress
 	}
+
 	for _, a := range args {
 		if _, err := netip.ParseAddr(a); err != nil {
 			return fmt.Errorf("%q: %w", a, errNotIP)
@@ -150,25 +172,32 @@ func (o *options) call(ctx context.Context, do operation) error {
 	if o.output != "table" && o.output != "json" {
 		return fmt.Errorf("%q: %w", o.output, errOutput)
 	}
+
 	if o.timeout <= 0 {
 		return errTimeout
 	}
+
 	target := Target(o.socket, o.addr)
+
 	conn, err := o.dial(target)
 	if err != nil {
 		return &opError{err}
 	}
+
 	defer func() { _ = conn.Close() }()
 
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
+
 	st, err := do(ctx, dnsclient.New(conn))
 	if err != nil {
 		return &opError{fmt.Errorf("%s: %w", target, err)}
 	}
+
 	if o.output == "json" {
 		enc := json.NewEncoder(o.out)
 		enc.SetIndent("", "  ")
+
 		if err := enc.Encode(st); err != nil {
 			return &opError{fmt.Errorf("write output: %w", err)}
 		}
@@ -194,18 +223,29 @@ func printTable(w io.Writer, st dnsclient.State) error {
 	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", st.Status)
 	_, _ = fmt.Fprintf(tw, "Generation:\t%d\n", st.Generation)
 	_, _ = fmt.Fprintf(tw, "Desired:\t%s\n", servers(st.Desired))
+
 	_, _ = fmt.Fprintf(tw, "Applied:\t%s\n", servers(st.Applied))
 	if !st.LastExternalChangeAt.IsZero() {
-		_, _ = fmt.Fprintf(tw, "External change:\t%s\n", st.LastExternalChangeAt.UTC().Format(time.RFC3339))
+		_, _ = fmt.Fprintf(
+			tw,
+			"External change:\t%s\n",
+			st.LastExternalChangeAt.UTC().Format(time.RFC3339),
+		)
 	}
+
 	if err := tw.Flush(); err != nil {
 		return &opError{fmt.Errorf("write output: %w", err)}
 	}
+
 	switch st.Status {
 	case dnsclient.StatusDrifted:
 		_, _ = fmt.Fprintf(w, "\nWARNING: resolv.conf differs from desired: %s\n", st.StatusReason)
 		if !st.LastExternalChangeAt.IsZero() {
-			_, _ = fmt.Fprintf(w, "         changed externally at %s\n", st.LastExternalChangeAt.UTC().Format(time.RFC3339))
+			_, _ = fmt.Fprintf(
+				w,
+				"         changed externally at %s\n",
+				st.LastExternalChangeAt.UTC().Format(time.RFC3339),
+			)
 		}
 	case dnsclient.StatusUnmanaged:
 		_, _ = fmt.Fprintf(w, "\nNOTE: %s; dnsmgr does not write it.\n", st.StatusReason)
@@ -232,6 +272,7 @@ func message(err error) string {
 	if !ok {
 		return err.Error()
 	}
+
 	switch e.Reason {
 	case "SERVER_ALREADY_EXISTS":
 		return "already in the list: " + e.Message
@@ -246,7 +287,10 @@ func message(err error) string {
 	case "STATE_CORRUPTED":
 		return "state copies diverged, writes are blocked until dnsmgrd restarts"
 	case "APPLY_FAILED":
-		return fmt.Sprintf("saved (generation %d), but not applied to resolv.conf; dnsmgrd will retry", e.Generation)
+		return fmt.Sprintf(
+			"saved (generation %d), but not applied to resolv.conf; dnsmgrd will retry",
+			e.Generation,
+		)
 	}
 
 	return byCode(e)

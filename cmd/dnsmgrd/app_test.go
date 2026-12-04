@@ -33,9 +33,11 @@ const (
 // testConfig lays every path under root, like configs/local.yaml.
 func testConfig(t *testing.T, root string) *configv1.Config {
 	t.Helper()
+
 	for _, d := range []string{"etc", "backup", "run"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, d), 0o750))
 	}
+
 	cfg := defaults()
 	cfg.NodeId = "test"
 	cfg.ResolvConfPath = filepath.Join(root, "etc", "resolv.conf")
@@ -58,7 +60,10 @@ type running struct {
 
 func (r *running) writeHealth(t *testing.T) healthpb.HealthCheckResponse_ServingStatus {
 	t.Helper()
-	resp, err := r.health.Check(t.Context(), &healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"})
+	resp, err := r.health.Check(
+		t.Context(),
+		&healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"},
+	)
 	require.NoError(t, err)
 
 	return resp.GetStatus()
@@ -69,19 +74,27 @@ func startApp(t *testing.T, cfg *configv1.Config) *running {
 	ctx, cancel := context.WithCancel(t.Context())
 	a, err := newApp(ctx, cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
+
 	done := make(chan error, 1)
 	go func() { done <- a.run(ctx) }()
+
 	r := &running{cancel: cancel, wait: sync.OnceValue(func() error { return <-done })}
+
 	t.Cleanup(func() {
 		cancel()
+
 		_ = r.wait()
 	})
 
-	conn, err := grpc.NewClient("unix://"+cfg.GetListen().GetUnixSocket(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(
+		"unix://"+cfg.GetListen().GetUnixSocket(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	r.read, r.write = dnsmgrv1.NewDnsReadServiceClient(conn), dnsmgrv1.NewDnsWriteServiceClient(conn)
+
+	r.read = dnsmgrv1.NewDnsReadServiceClient(conn)
+	r.write = dnsmgrv1.NewDnsWriteServiceClient(conn)
 	r.health = healthpb.NewHealthClient(conn)
 
 	return r
@@ -89,7 +102,8 @@ func startApp(t *testing.T, cfg *configv1.Config) *running {
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
-	b, err := os.ReadFile(path) //nolint:gosec // test file under t.TempDir()
+
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 
 	return string(b)
@@ -127,7 +141,10 @@ func TestApp_shutdown(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_, _ = r.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+		_, _ = r.write.AddServers(
+			t.Context(),
+			&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+		)
 	})
 	require.Eventually(t, func() bool {
 		b, err := os.ReadFile(cfg.GetResolvConfPath())
@@ -140,11 +157,13 @@ func TestApp_shutdown(t *testing.T) {
 	require.NoError(t, r.wait())
 	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
 	assert.NoFileExists(t, cfg.GetListen().GetUnixSocket())
+
 	for _, dir := range []string{"etc", "state", "backup/dnsmgr"} {
 		tmp, err := filepath.Glob(filepath.Join(root, dir, "*.tmp"))
 		require.NoError(t, err)
 		assert.Empty(t, tmp, dir)
 	}
+
 	_, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err, "the lock is released")
 }
@@ -154,6 +173,7 @@ func TestApp_shutdown(t *testing.T) {
 // the startup apply-once (Q7) runs.
 func TestApp_bootstrap(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name    string
 		content string
@@ -189,8 +209,12 @@ func TestApp_bootstrap(t *testing.T) {
 			assert.Equal(t, tt.gen, resp.GetGeneration())
 			assert.Equal(t, tt.status, resp.GetStatus())
 			// The startup apply-once would run right away; give it time to.
-			require.Never(t, func() bool { return readFile(t, cfg.GetResolvConfPath()) != tt.content },
-				time.Second, tick)
+			require.Never(
+				t,
+				func() bool { return readFile(t, cfg.GetResolvConfPath()) != tt.content },
+				time.Second,
+				tick,
+			)
 		})
 	}
 }
@@ -208,15 +232,25 @@ func TestApp_backupMissing(t *testing.T) {
 
 	_, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
 	require.NoError(t, err)
-	_, err = r.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	_, err = r.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+	)
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	assert.Equal(t, healthpb.HealthCheckResponse_NOT_SERVING, r.writeHealth(t))
 	assert.NoFileExists(t, cfg.GetResolvConfPath())
 
 	require.NoError(t, os.Mkdir(cfg.GetBackup().GetDir(), 0o750))
-	require.Eventually(t, func() bool { return r.writeHealth(t) == healthpb.HealthCheckResponse_SERVING },
-		eventually, tick)
-	_, err = r.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	require.Eventually(
+		t,
+		func() bool { return r.writeHealth(t) == healthpb.HealthCheckResponse_SERVING },
+		eventually,
+		tick,
+	)
+	_, err = r.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+	)
 	require.NoError(t, err)
 }
 
@@ -227,9 +261,12 @@ func TestApp_listen(t *testing.T) {
 	t.Run("stale_socket", func(t *testing.T) {
 		t.Parallel()
 		cfg := testConfig(t, t.TempDir())
+
 		var lc net.ListenConfig
+
 		l, err := lc.Listen(t.Context(), "unix", cfg.GetListen().GetUnixSocket())
 		require.NoError(t, err)
+
 		ul, ok := l.(*net.UnixListener)
 		require.True(t, ok)
 		ul.SetUnlinkOnClose(false)
@@ -238,6 +275,7 @@ func TestApp_listen(t *testing.T) {
 		a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		t.Cleanup(a.close)
+
 		info, err := os.Stat(cfg.GetListen().GetUnixSocket())
 		require.NoError(t, err)
 		assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm())
@@ -260,11 +298,17 @@ func TestApp_startWithDrift(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t, t.TempDir())
 	first := startApp(t, cfg)
-	_, err := first.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+	_, err := first.write.AddServers(
+		t.Context(),
+		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
+	)
 	require.NoError(t, err)
 	first.cancel()
 	require.NoError(t, first.wait())
-	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600),
+	)
 
 	r := startApp(t, cfg)
 
@@ -279,6 +323,7 @@ func TestApp_startWithDrift(t *testing.T) {
 // REQ-12: a bad config is a startup error with exit code 1; bad flags are 2.
 func TestRun_exitCodes(t *testing.T) {
 	t.Parallel()
+
 	var out strings.Builder
 	assert.Equal(t, 1, run([]string{"--config", filepath.Join(t.TempDir(), "missing.yaml")}, &out))
 	assert.Contains(t, out.String(), "read config")
@@ -290,12 +335,18 @@ func TestRun_exitCodes(t *testing.T) {
 func TestApp_observesBeforeServing(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t, t.TempDir())
-	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 10.0.0.1\n"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 10.0.0.1\n"), 0o600),
+	)
 	a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	t.Cleanup(a.close)
 
-	require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600),
+	)
 	_, err = a.svc.Add(t.Context(), []string{"10.0.0.2"})
 
 	require.NoError(t, err)

@@ -21,9 +21,6 @@ linters:
     - exhaustruct_v5
     # Deprecated in v2; replaced by wsl_v5.
     - wsl
-    # Blank-line policy is covered by gofumpt + nlreturn + whitespace; wsl_v5
-    # adds many opinionated rules on top that churn diffs without finding bugs.
-    - wsl_v5
     # Deprecated and module-level duplicates of depguard, which we configure
     # below at package level.
     - gomodguard
@@ -54,6 +51,11 @@ linters:
         - google.golang.org/grpc/status
     nlreturn:
       block-size: 2
+    funlen:
+      # Length is counted in statements: the blank lines wsl_v5 requires
+      # between blocks would otherwise push readable functions over the limit.
+      lines: -1
+      statements: 40
     nakedret:
       max-func-lines: 0
     godox:
@@ -159,6 +161,26 @@ linters:
       - linters:
           - revive
         text: "package-comments"
+      # Thin adapters over os and the fault-injecting test double pass errors
+      # through unchanged; callers wrap them with the action and the path.
+      # Paths come from config, so G304 (file inclusion via variable) is moot.
+      - path: internal/fsutil/atomicwrite/(fs\.go|atomicwritetest/faultfs\.go)
+        linters:
+          - wrapcheck
+      - path: internal/fsutil/atomicwrite/fs\.go
+        linters:
+          - gosec
+        text: G304
+      # A gRPC status built by the mapping goes to the client as is.
+      - path: internal/handlers/grpc/errors\.go
+        linters:
+          - wrapcheck
+        text: "status\\.Status"
+      # Tests read files they created under t.TempDir() or committed testdata.
+      - path: _test\.go
+        linters:
+          - gosec
+        text: G304
       # Table-driven tests are long by nature; test fakes return ad-hoc errors;
       # test-only flags such as -update are package-level by convention.
       - path: _test\.go

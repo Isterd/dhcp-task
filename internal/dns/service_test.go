@@ -49,6 +49,7 @@ type calls struct {
 func (c *calls) add(s string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.log = append(c.log, s)
 }
 
@@ -65,8 +66,13 @@ type fakeStore struct {
 	healErr error
 }
 
-func (f *fakeStore) Save(_ context.Context, cur dns.State, servers []netip.Addr) (dns.State, error) {
+func (f *fakeStore) Save(
+	_ context.Context,
+	cur dns.State,
+	servers []netip.Addr,
+) (dns.State, error) {
 	f.calls.add("save")
+
 	if f.onSave != nil {
 		return f.onSave(cur, servers)
 	}
@@ -87,6 +93,7 @@ type recFile struct {
 
 func (r *recFile) Read(ctx context.Context) (dns.FileSnapshot, error) {
 	r.calls.add(opRead)
+
 	r.reads++
 	if r.reads == r.readErrAt {
 		return dns.FileSnapshot{}, errInjected
@@ -95,11 +102,17 @@ func (r *recFile) Read(ctx context.Context) (dns.FileSnapshot, error) {
 	return r.inner.Read(ctx) //nolint:wrapcheck // test double
 }
 
-func (r *recFile) Apply(ctx context.Context, base dns.FileSnapshot, servers []netip.Addr) (string, error) {
+func (r *recFile) Apply(
+	ctx context.Context,
+	base dns.FileSnapshot,
+	servers []netip.Addr,
+) (string, error) {
 	r.calls.add("apply")
+
 	if r.beforeApply != nil {
 		r.beforeApply()
 	}
+
 	if r.applyErr != nil {
 		return "", r.applyErr
 	}
@@ -119,12 +132,20 @@ type env struct {
 func newEnv(t *testing.T, content string) *env {
 	t.Helper()
 	dir := t.TempDir()
+
 	path := filepath.Join(dir, "resolv.conf")
 	if content != "" {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
-	rf, err := resolvfile.New(path, resolvfile.ModeAuto, atomicwrite.OS{}, slog.New(slog.DiscardHandler))
+
+	rf, err := resolvfile.New(
+		path,
+		resolvfile.ModeAuto,
+		atomicwrite.OS{},
+		slog.New(slog.DiscardHandler),
+	)
 	require.NoError(t, err)
+
 	c := &calls{}
 
 	return &env{
@@ -141,6 +162,7 @@ func (e *env) service(state dns.State) *dns.Service {
 
 func (e *env) read(t *testing.T) string {
 	t.Helper()
+
 	b, err := os.ReadFile(e.path)
 	require.NoError(t, err)
 
@@ -154,14 +176,18 @@ func gen(n uint64, servers ...string) dns.State {
 // REQ-8.
 func TestParseServer(t *testing.T) {
 	t.Parallel()
+
 	a, _, ok := dns.ParseServer("2001:DB8::1")
 	require.True(t, ok)
+
 	b, _, _ := dns.ParseServer("2001:db8::1")
 	assert.Equal(t, a, b)
+
 	_, _, ok = dns.ParseServer("fe80::1%eth0")
 	assert.True(t, ok)
 	_, _, ok = dns.ParseServer("127.0.0.53")
 	assert.True(t, ok)
+
 	for _, bad := range []string{"", "foo", "0.0.0.0", "::", "224.0.0.1", "::ffff:1.2.3.4"} {
 		_, reason, ok := dns.ParseServer(bad)
 		assert.False(t, ok, bad)
@@ -172,6 +198,7 @@ func TestParseServer(t *testing.T) {
 // REQ-2: every row of the read-flow status table, in precedence order.
 func TestService_List(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name       string
 		setup      func(t *testing.T, e *env)
@@ -181,9 +208,13 @@ func TestService_List(t *testing.T) {
 		fileExists bool
 	}{
 		{
-			name: "unmanaged", state: gen(1, srv1), want: dns.StatusUnmanaged, reason: "systemd-resolved", fileExists: true,
+			name: "unmanaged", state: gen(
+				1,
+				srv1,
+			), want: dns.StatusUnmanaged, reason: "systemd-resolved", fileExists: true,
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
+
 				target := filepath.Join(e.dir, "systemd/resolve/stub-resolv.conf")
 				require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o750))
 				watchertest.Symlink(t, e.path, target, watchertest.Content(t, "127.0.0.53"))
@@ -191,7 +222,10 @@ func TestService_List(t *testing.T) {
 		},
 		{name: "missing", state: gen(1, srv1), want: dns.StatusUnknown, reason: "not found"},
 		{
-			name: "unreadable", state: gen(1, srv1), want: dns.StatusUnknown, reason: "cannot read", fileExists: true,
+			name: "unreadable", state: gen(
+				1,
+				srv1,
+			), want: dns.StatusUnknown, reason: "cannot read", fileExists: true,
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
 				require.NoError(t, os.Mkdir(e.path, 0o750))
@@ -221,7 +255,10 @@ func TestService_List(t *testing.T) {
 			},
 		},
 		{
-			name: "garbage", state: gen(1, srv1), want: dns.StatusDrifted, reason: "malformed line", fileExists: true,
+			name: "garbage", state: gen(
+				1,
+				srv1,
+			), want: dns.StatusDrifted, reason: "malformed line", fileExists: true,
 			setup: func(t *testing.T, e *env) {
 				t.Helper()
 				watchertest.InPlace(t, e.path, []byte("nameserver 10.0.0.1\nnameserver foo\n"))
@@ -238,6 +275,7 @@ func TestService_List(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			e := newEnv(t, "")
 			if tt.setup != nil {
 				tt.setup(t, e)
@@ -266,12 +304,17 @@ func TestService_Add(t *testing.T) {
 	assert.Equal(t, addrs(srv1, "2001:db8::1"), o.Desired.Servers)
 	assert.Equal(t, uint64(1), o.Desired.Generation)
 	assert.Equal(t, dns.StatusInSync, o.Status)
-	assert.Equal(t, "# keep me\nsearch example.com\nnameserver 10.0.0.1\nnameserver 2001:db8::1\n", e.read(t))
+	assert.Equal(
+		t,
+		"# keep me\nsearch example.com\nnameserver 10.0.0.1\nnameserver 2001:db8::1\n",
+		e.read(t),
+	)
 }
 
 // REQ-1, REQ-8: rejected requests change nothing.
 func TestService_Add_limits(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name string
 		req  []string
@@ -321,6 +364,7 @@ func TestService_Remove(t *testing.T) {
 	_, err = s.Remove(t.Context(), []string{srv2, "10.0.0.9"})
 	require.ErrorIs(t, err, dns.ErrServerNotFound)
 	_, err = s.Remove(t.Context(), []string{srv2, srv2})
+
 	var inv *dns.InvalidServerError
 	require.ErrorAs(t, err, &inv)
 	assert.Equal(t, addrs(srv2), s.List(t.Context()).Desired.Servers)
@@ -346,7 +390,12 @@ func TestService_Add_writeOrder(t *testing.T) {
 func TestService_Add_persistFails(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "nameserver 10.0.0.1\n")
-	e.store.onSave = func(cur dns.State, _ []netip.Addr) (dns.State, error) { return cur, errInjected }
+	e.store.onSave = func(
+		cur dns.State,
+		_ []netip.Addr,
+	) (dns.State, error) {
+		return cur, errInjected
+	}
 	s := e.service(gen(1, srv1))
 
 	_, err := s.Add(t.Context(), []string{srv2})
@@ -364,7 +413,12 @@ func TestService_Add_backupUnavailable(t *testing.T) {
 	t.Run("rejected", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, "nameserver 10.0.0.1\n")
-		e.store.onSave = func(cur dns.State, _ []netip.Addr) (dns.State, error) { return cur, dns.ErrBackupUnavailable }
+		e.store.onSave = func(
+			cur dns.State,
+			_ []netip.Addr,
+		) (dns.State, error) {
+			return cur, dns.ErrBackupUnavailable
+		}
 		s := e.service(gen(1, srv1))
 
 		_, err := s.Add(t.Context(), []string{srv2})
@@ -394,7 +448,12 @@ func TestService_Add_backupUnavailable(t *testing.T) {
 func TestService_Add_afterStateCorrupted(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
-	e.store.onSave = func(dns.State, []netip.Addr) (dns.State, error) { return dns.State{}, dns.ErrStateCorrupted }
+	e.store.onSave = func(
+		dns.State,
+		[]netip.Addr,
+	) (dns.State, error) {
+		return dns.State{}, dns.ErrStateCorrupted
+	}
 	s := e.service(gen(1, srv1))
 
 	_, err := s.Add(t.Context(), []string{srv2})
@@ -431,13 +490,21 @@ func TestService_Add_symlinkRace(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "nameserver 10.0.0.1\n")
 	target := filepath.Join(e.dir, "stub")
-	e.file.beforeApply = func() { watchertest.Symlink(t, e.path, target, []byte("nameserver 127.0.0.53\n")) }
+	e.file.beforeApply = func() {
+		watchertest.Symlink(
+			t,
+			e.path,
+			target,
+			[]byte("nameserver 127.0.0.53\n"),
+		)
+	}
 	s := e.service(gen(1, srv1))
 
 	_, err := s.Add(t.Context(), []string{srv2})
 
 	require.ErrorIs(t, err, dns.ErrApply)
-	b, rerr := os.ReadFile(target) //nolint:gosec // test file
+
+	b, rerr := os.ReadFile(target)
 	require.NoError(t, rerr)
 	assert.Equal(t, "nameserver 127.0.0.53\n", string(b))
 	assert.Equal(t, uint64(2), s.List(t.Context()).Desired.Generation)
@@ -507,6 +574,7 @@ func TestService_concurrentWrites(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
 	s := e.service(dns.State{})
+
 	var wg sync.WaitGroup
 	for _, a := range []string{srv1, srv2} {
 		wg.Go(func() {
@@ -514,6 +582,7 @@ func TestService_concurrentWrites(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+
 	wg.Wait()
 
 	o := s.List(t.Context())
@@ -527,11 +596,13 @@ func TestService_concurrentWrites(t *testing.T) {
 // after our reapply, deletion, and a no-DNS lease that keeps IN_SYNC.
 func TestService_Observe(t *testing.T) {
 	t.Parallel()
+
 	type step struct {
 		do       func(t *testing.T, e *env, s *dns.Service)
 		external bool
 		status   dns.SyncStatus
 	}
+
 	observe := func(*testing.T, *env, *dns.Service) {}
 	add := func(a string) func(*testing.T, *env, *dns.Service) {
 		return func(t *testing.T, _ *env, s *dns.Service) {
@@ -551,6 +622,7 @@ func TestService_Observe(t *testing.T) {
 		_, err := s.Reapply(t.Context())
 		require.NoError(t, err)
 	}
+
 	tests := []struct {
 		name  string
 		steps []step
@@ -590,6 +662,7 @@ func TestService_Observe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, "")
+
 			s := e.service(dns.State{})
 			for i, st := range tt.steps {
 				st.do(t, e, s)
@@ -611,19 +684,28 @@ func TestService_listDuringPartialWrite(t *testing.T) {
 	_, err := s.Add(t.Context(), []string{srv1})
 	require.NoError(t, err)
 
-	pause, done := make(chan struct{}), make(chan struct{})
+	pause := make(chan struct{})
+	done := make(chan struct{})
 	content := watchertest.Content(t, "192.0.2.1")
+
 	go func() {
 		defer close(done)
+
 		watchertest.InPlacePartial(t, e.path, content, 10, pause)
 	}()
+
 	require.Eventually(t, func() bool {
 		info, err := os.Stat(e.path)
 
 		return err == nil && info.Size() == 10
 	}, 5*time.Second, 10*time.Millisecond)
 
-	assert.Equal(t, dns.StatusDrifted, s.List(t.Context()).Status, "GET is honest about the partial file")
+	assert.Equal(
+		t,
+		dns.StatusDrifted,
+		s.List(t.Context()).Status,
+		"GET is honest about the partial file",
+	)
 	assert.True(t, s.List(t.Context()).LastExternalChangeAt.IsZero(), "GET records nothing")
 	close(pause)
 	<-done
@@ -639,6 +721,7 @@ func TestService_listDuringPartialWrite(t *testing.T) {
 // REQ-4: Reapply writes only when the file still needs it.
 func TestService_Reapply(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name   string
 		state  dns.State
@@ -660,7 +743,12 @@ func TestService_Reapply(t *testing.T) {
 		}},
 		{name: "unmanaged", state: gen(1, srv1), setup: func(t *testing.T, e *env) {
 			t.Helper()
-			watchertest.Symlink(t, e.path, filepath.Join(e.dir, "stub"), watchertest.Content(t, "192.0.2.1"))
+			watchertest.Symlink(
+				t,
+				e.path,
+				filepath.Join(e.dir, "stub"),
+				watchertest.Content(t, "192.0.2.1"),
+			)
 		}},
 	}
 	for _, tt := range tests {
@@ -691,13 +779,16 @@ func TestService_CheckWrites(t *testing.T) {
 	e.store.healErr = dns.ErrStateCorrupted
 	s := e.service(dns.State{})
 	require.ErrorIs(t, s.CheckWrites(t.Context()), dns.ErrStateCorrupted)
+
 	e.store.healErr = nil
+
 	require.ErrorIs(t, s.CheckWrites(t.Context()), dns.ErrStateCorrupted, "latched")
 }
 
 // REQ-11.
 func TestService_Bootstrap(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name    string
 		content string
@@ -723,10 +814,17 @@ func TestService_Bootstrap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			e := newEnv(t, tt.content)
 			if tt.saveErr != nil {
-				e.store.onSave = func(cur dns.State, _ []netip.Addr) (dns.State, error) { return cur, tt.saveErr }
+				e.store.onSave = func(
+					cur dns.State,
+					_ []netip.Addr,
+				) (dns.State, error) {
+					return cur, tt.saveErr
+				}
 			}
+
 			s := e.service(dns.State{})
 
 			s.Bootstrap(t.Context())
@@ -789,6 +887,7 @@ func TestService_Add_externalDuringPersist(t *testing.T) {
 	s := e.service(gen(1, srv1))
 	_, err := s.Observe(t.Context())
 	require.NoError(t, err)
+
 	e.store.onSave = func(cur dns.State, servers []netip.Addr) (dns.State, error) {
 		watchertest.Rename(t, e.path, []byte("search corp\nnameserver 192.0.2.9\n"))
 
@@ -827,7 +926,9 @@ func TestService_unmanagedUnreadableTarget(t *testing.T) {
 // apply-once leaves a drifted import alone; a rolled-back import too.
 func TestService_Bootstrap_ownContent(t *testing.T) {
 	t.Parallel()
+
 	four := "nameserver 10.0.0.1\nnameserver 10.0.0.2\nnameserver 10.0.0.3\nnameserver 10.0.0.4\n"
+
 	t.Run("more_than_max", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, four)
@@ -853,15 +954,29 @@ func TestService_Bootstrap_ownContent(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, uint64(2), o.Desired.Generation)
-		assert.True(t, o.OwnContent, "an empty rolled-back import must not wipe the file at startup")
+		assert.True(
+			t,
+			o.OwnContent,
+			"an empty rolled-back import must not wipe the file at startup",
+		)
 		_, err = s.Reapply(t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t), "an empty desired is never applied automatically")
+		assert.Equal(
+			t,
+			"nameserver 10.0.0.1\n",
+			e.read(t),
+			"an empty desired is never applied automatically",
+		)
 	})
 	t.Run("corrupted", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, "nameserver 10.0.0.1\n")
-		e.store.onSave = func(dns.State, []netip.Addr) (dns.State, error) { return dns.State{}, dns.ErrStateCorrupted }
+		e.store.onSave = func(
+			dns.State,
+			[]netip.Addr,
+		) (dns.State, error) {
+			return dns.State{}, dns.ErrStateCorrupted
+		}
 		s := e.service(dns.State{})
 		s.Bootstrap(t.Context())
 
@@ -872,7 +987,12 @@ func TestService_Bootstrap_ownContent(t *testing.T) {
 	t.Run("skips", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, "")
-		watchertest.Symlink(t, e.path, filepath.Join(e.dir, "stub"), []byte("nameserver 10.0.0.1\n"))
+		watchertest.Symlink(
+			t,
+			e.path,
+			filepath.Join(e.dir, "stub"),
+			[]byte("nameserver 10.0.0.1\n"),
+		)
 		e.service(dns.State{}).Bootstrap(t.Context())
 		e.service(gen(3, srv1)).Bootstrap(t.Context())
 

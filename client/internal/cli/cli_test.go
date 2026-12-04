@@ -38,7 +38,9 @@ func dialTo(t *testing.T, s *dnsclienttest.Server) cli.Dial {
 
 func run(t *testing.T, s *dnsclienttest.Server, args ...string) (int, string, string) {
 	t.Helper()
+
 	var out, errOut strings.Builder
+
 	code := cli.Run(args, &out, &errOut, dialTo(t, s))
 
 	return code, out.String(), errOut.String()
@@ -46,13 +48,15 @@ func run(t *testing.T, s *dnsclienttest.Server, args ...string) (int, string, st
 
 func golden(t *testing.T, name, got string) {
 	t.Helper()
+
 	path := filepath.Join("testdata", name+".golden")
 	if *update {
 		require.NoError(t, os.WriteFile(path, []byte(got), 0o600))
 
 		return
 	}
-	want, err := os.ReadFile(path) //nolint:gosec // committed testdata
+
+	want, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, string(want), got)
 }
@@ -80,10 +84,12 @@ var states = map[string]dnsclient.State{
 // REQ-13: list output for every status, as a table and as JSON.
 func TestList_golden(t *testing.T) {
 	t.Parallel()
+
 	for name, st := range states {
 		for _, format := range []string{"table", "json"} {
 			t.Run(name+"_"+format, func(t *testing.T) {
 				t.Parallel()
+
 				s := &dnsclienttest.Server{}
 				s.Set(st, nil)
 
@@ -100,6 +106,7 @@ func TestList_golden(t *testing.T) {
 // resulting state.
 func TestCLI_addRemove(t *testing.T) {
 	t.Parallel()
+
 	s := &dnsclienttest.Server{}
 	s.Set(states["in_sync"], nil)
 
@@ -124,6 +131,7 @@ func TestTarget(t *testing.T) {
 // REQ-13: 2 for what the CLI rejects itself, 1 for anything after calling.
 func TestExitCodes(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name    string
 		args    []string
@@ -152,6 +160,7 @@ func TestExitCodes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			s := &dnsclienttest.Server{}
 			s.Set(states["in_sync"], tt.failure)
 
@@ -166,6 +175,7 @@ func TestExitCodes(t *testing.T) {
 // messages the real server sends.
 func TestErrors_byReason(t *testing.T) {
 	t.Parallel()
+
 	tests := map[string]struct {
 		failure dnsclienttest.Failure
 		want    string
@@ -233,6 +243,7 @@ func TestErrors_byReason(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			s := &dnsclienttest.Server{}
 			s.Set(dnsclient.State{}, &tt.failure)
 
@@ -248,10 +259,17 @@ func TestErrors_byReason(t *testing.T) {
 // error (exit 1) that says the daemon is not reachable.
 func TestRun_noDaemon(t *testing.T) {
 	t.Parallel()
+
 	var out, errOut strings.Builder
+
 	socket := filepath.Join(t.TempDir(), "none.sock")
 
-	code := cli.Run([]string{"list", "--socket", socket, "--timeout", "2s"}, &out, &errOut, cli.GRPCDial)
+	code := cli.Run(
+		[]string{"list", "--socket", socket, "--timeout", "2s"},
+		&out,
+		&errOut,
+		cli.GRPCDial,
+	)
 
 	assert.Equal(t, cli.ExitError, code)
 	assert.Contains(t, errOut.String(), "dnsmgrd is not reachable")

@@ -109,17 +109,21 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return Snapshot{Fingerprint: Absent}, nil
 	}
+
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("stat %s: %w", f.path, err)
 	}
 
 	var snap Snapshot
+
 	flags := syscall.O_NONBLOCK | syscall.O_NOFOLLOW
+
 	if info.Mode().Type() == fs.ModeSymlink {
 		snap.Symlink = true
 		if snap.Target, err = f.fsys.Readlink(f.path); err != nil {
 			return snap, fmt.Errorf("read link %s: %w", f.path, err)
 		}
+
 		flags = syscall.O_NONBLOCK // applied is read through the link (REQ-9)
 	}
 
@@ -133,13 +137,17 @@ func (f *File) Read(ctx context.Context) (Snapshot, error) {
 		// ELOOP: the path became a symlink after Lstat.
 		return snap, fmt.Errorf("open %s: %w", f.path, err)
 	}
+
 	defer func() { _ = r.Close() }()
 
 	content, err := readRegular(r, f.path)
 	if err != nil {
 		return snap, err
 	}
-	snap.Exists, snap.Content, snap.Fingerprint = true, content, Of(content)
+
+	snap.Exists = true
+	snap.Content = content
+	snap.Fingerprint = Of(content)
 
 	return snap, nil
 }
@@ -162,9 +170,14 @@ func (f *File) Apply(ctx context.Context, content []byte) (Fingerprint, error) {
 
 	err = f.write(content)
 	if errors.Is(err, atomicwrite.ErrNotDurable) {
-		f.log.Warn("resolv.conf written but its directory entry was not synced", "path", f.path, "err", err)
+		f.log.Warn(
+			"resolv.conf written but its directory entry was not synced",
+			"path", f.path,
+			"err", err,
+		)
 		err = nil
 	}
+
 	if err != nil {
 		return "", fmt.Errorf("apply %s: %w", f.path, err)
 	}
@@ -187,6 +200,7 @@ func readRegular(r fs.File, path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stat %s: %w", path, err)
 	}
+
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s (%s): %w", path, info.Mode().Type(), ErrNotRegular)
 	}
@@ -195,6 +209,7 @@ func readRegular(r fs.File, path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+
 	if len(content) > MaxSize {
 		return nil, fmt.Errorf("%s: %w", path, ErrTooLarge)
 	}
@@ -214,8 +229,11 @@ func (f *File) write(content []byte) error {
 	}
 
 	f.warnOnce.Do(func() {
-		f.log.Warn("cannot replace resolv.conf, falling back to in-place writes (bind mount or read-only directory?)",
-			"path", f.path, "err", err)
+		f.log.Warn(
+			"cannot replace resolv.conf, falling back to in-place writes (bind mount or read-only directory?)",
+			"path", f.path,
+			"err", err,
+		)
 	})
 
 	return f.w.WriteInPlace(f.path, content, newFilePerm) //nolint:wrapcheck // wrapped by Apply
@@ -223,5 +241,14 @@ func (f *File) write(content []byte) error {
 
 // EROFS: docker --read-only leaves the bind-mounted file writable.
 func bindMounted(err error) bool {
-	return errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.EROFS)
+	return errors.Is(
+		err,
+		syscall.EBUSY,
+	) || errors.Is(
+		err,
+		syscall.EXDEV,
+	) || errors.Is(
+		err,
+		syscall.EROFS,
+	)
 }

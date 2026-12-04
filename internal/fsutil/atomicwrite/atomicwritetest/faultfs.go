@@ -123,9 +123,10 @@ func (f *FaultFS) CreateTemp(dir, pattern string) (atomicwrite.File, error) {
 	if err := f.hit(OpCreateTemp, dir); err != nil {
 		return nil, err
 	}
+
 	file, err := f.base.CreateTemp(dir, pattern)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // test double passes errors through unchanged
+		return nil, err
 	}
 
 	return &faultFile{File: file, fs: f}, nil
@@ -136,9 +137,10 @@ func (f *FaultFS) OpenFile(name string, flag int, perm fs.FileMode) (atomicwrite
 	if err := f.hit(OpOpenFile, name); err != nil {
 		return nil, err
 	}
+
 	file, err := f.base.OpenFile(name, flag, perm)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // test double passes errors through unchanged
+		return nil, err
 	}
 
 	return &faultFile{File: file, fs: f}, nil
@@ -149,9 +151,10 @@ func (f *FaultFS) Open(name string) (fs.File, error) {
 	if err := f.hit(OpOpen, name); err != nil {
 		return nil, err
 	}
+
 	file, err := f.base.Open(name)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // test double passes errors through unchanged
+		return nil, err
 	}
 
 	return &faultReader{File: file, fs: f, name: name}, nil
@@ -163,7 +166,7 @@ func (f *FaultFS) Lstat(name string) (fs.FileInfo, error) {
 		return nil, err
 	}
 
-	return f.base.Lstat(name) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.Lstat(name)
 }
 
 // Stat passes the call through unless a rule fails it.
@@ -172,7 +175,7 @@ func (f *FaultFS) Stat(name string) (fs.FileInfo, error) {
 		return nil, err
 	}
 
-	return f.base.Stat(name) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.Stat(name)
 }
 
 // Mkdir passes the call through unless a rule fails it.
@@ -181,7 +184,7 @@ func (f *FaultFS) Mkdir(name string, perm fs.FileMode) error {
 		return err
 	}
 
-	return f.base.Mkdir(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.Mkdir(name, perm)
 }
 
 // MkdirAll passes the call through unless a rule fails it.
@@ -190,7 +193,7 @@ func (f *FaultFS) MkdirAll(name string, perm fs.FileMode) error {
 		return err
 	}
 
-	return f.base.MkdirAll(name, perm) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.MkdirAll(name, perm)
 }
 
 // ReadFlags returns the flags of every OpenRead call.
@@ -206,12 +209,14 @@ func (f *FaultFS) OpenRead(name string, flag int) (fs.File, error) {
 	f.mu.Lock()
 	f.readFlags = append(f.readFlags, flag)
 	f.mu.Unlock()
+
 	if err := f.hit(OpOpen, name); err != nil {
 		return nil, err
 	}
+
 	file, err := f.base.OpenRead(name, flag)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // test double passes errors through unchanged
+		return nil, err
 	}
 
 	return &faultReader{File: file, fs: f, name: name}, nil
@@ -223,7 +228,7 @@ func (f *FaultFS) Readlink(name string) (string, error) {
 		return "", err
 	}
 
-	return f.base.Readlink(name) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.Readlink(name)
 }
 
 // Rename passes the call through unless a rule fails it.
@@ -232,7 +237,7 @@ func (f *FaultFS) Rename(oldpath, newpath string) error {
 		return err
 	}
 
-	return f.base.Rename(oldpath, newpath) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.Rename(oldpath, newpath)
 }
 
 // Remove passes the call through unless a rule fails it.
@@ -241,7 +246,7 @@ func (f *FaultFS) Remove(name string) error {
 		return err
 	}
 
-	return f.base.Remove(name) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.Remove(name)
 }
 
 // ReadDir passes the call through unless a rule fails it.
@@ -250,7 +255,7 @@ func (f *FaultFS) ReadDir(name string) ([]fs.DirEntry, error) {
 		return nil, err
 	}
 
-	return f.base.ReadDir(name) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.ReadDir(name)
 }
 
 // SyncDir passes the call through unless a rule fails it.
@@ -259,7 +264,7 @@ func (f *FaultFS) SyncDir(dir string) error {
 		return err
 	}
 
-	return f.base.SyncDir(dir) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.base.SyncDir(dir)
 }
 
 func (f *FaultFS) hit(op Op, name string) error {
@@ -267,11 +272,14 @@ func (f *FaultFS) hit(op Op, name string) error {
 	defer f.mu.Unlock()
 
 	f.calls[op]++
+
 	var err error
+
 	for _, r := range f.rules {
 		if r.op != op || !under(name, r.prefix) {
 			continue
 		}
+
 		r.seen++
 		if r.seen == r.n && err == nil {
 			err = r.err
@@ -309,11 +317,12 @@ func (f *faultFile) Write(p []byte) (int, error) {
 	if err := f.fs.hit(OpWrite, f.Name()); err != nil {
 		return 0, err
 	}
+
 	if f.fs.isShort() && len(p) > 0 {
-		return f.File.Write(p[:len(p)-1]) //nolint:wrapcheck // test double passes errors through unchanged
+		return f.File.Write(p[:len(p)-1])
 	}
 
-	return f.File.Write(p) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.File.Write(p)
 }
 
 func (f *faultFile) Chmod(mode fs.FileMode) error {
@@ -321,16 +330,17 @@ func (f *faultFile) Chmod(mode fs.FileMode) error {
 		return err
 	}
 
-	return f.File.Chmod(mode) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.File.Chmod(mode)
 }
 
 func (f *faultFile) Chown(uid, gid int) error {
 	f.fs.recordChown(uid, gid)
+
 	if err := f.fs.hit(OpChown, f.Name()); err != nil {
 		return err
 	}
 
-	return f.File.Chown(uid, gid) //nolint:wrapcheck // test double passes errors through unchanged
+	return f.File.Chown(uid, gid)
 }
 
 func (f *faultFile) Sync() error {
@@ -338,7 +348,7 @@ func (f *faultFile) Sync() error {
 		return err
 	}
 
-	return f.File.Sync() //nolint:wrapcheck // test double passes errors through unchanged
+	return f.File.Sync()
 }
 
 func (f *faultFile) Close() error {
@@ -348,7 +358,7 @@ func (f *faultFile) Close() error {
 		return err
 	}
 
-	return f.File.Close() //nolint:wrapcheck // test double passes errors through unchanged
+	return f.File.Close()
 }
 
 type faultReader struct {
@@ -363,5 +373,5 @@ func (r *faultReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 
-	return r.File.Read(p) //nolint:wrapcheck // test double passes errors through unchanged
+	return r.File.Read(p)
 }

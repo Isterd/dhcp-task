@@ -45,6 +45,7 @@ type fakeService struct {
 func (s *fakeService) Observe(context.Context) (dns.Observation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.observeAt = append(s.observeAt, time.Now())
 	if s.observeFn != nil {
 		if err := s.observeFn(); err != nil {
@@ -58,6 +59,7 @@ func (s *fakeService) Observe(context.Context) (dns.Observation, error) {
 func (s *fakeService) Reapply(context.Context) (dns.Observation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.reapplyAt = append(s.reapplyAt, time.Now())
 	if s.reapplyFn != nil {
 		if err := s.reapplyFn(); err != nil {
@@ -78,6 +80,7 @@ func (s *fakeService) CheckWrites(context.Context) error {
 func (s *fakeService) set(f func(s *fakeService)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	f(s)
 }
 
@@ -96,12 +99,14 @@ type fakeHealth struct {
 func (h *fakeHealth) SetWriteServing(serving bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
 	h.history = append(h.history, serving)
 }
 
 func (h *fakeHealth) last() (bool, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
 	if len(h.history) == 0 {
 		return false, false
 	}
@@ -119,6 +124,7 @@ func (*countWarn) Enabled(context.Context, slog.Level) bool { return true }
 func (c *countWarn) Handle(_ context.Context, r slog.Record) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if r.Level == slog.LevelWarn {
 		c.warn++
 	}
@@ -151,18 +157,38 @@ func run(t *testing.T, policy reconciler.Policy, svc *fakeService) *harness {
 	return runService(t, policy, svc, svc)
 }
 
-func runService(t *testing.T, policy reconciler.Policy, svc reconciler.Service, fake *fakeService) *harness {
+func runService(
+	t *testing.T,
+	policy reconciler.Policy,
+	svc reconciler.Service,
+	fake *fakeService,
+) *harness {
 	t.Helper()
-	h := &harness{svc: fake, health: &fakeHealth{}, log: &countWarn{}, signals: make(chan struct{}, 1)}
-	r, err := reconciler.New(reconciler.Config{Policy: policy, CheckInterval: checkInterval},
-		svc, h.health, h.signals, time.Now, slog.New(h.log))
+
+	h := &harness{svc: fake, health: &fakeHealth{}, log: &countWarn{}, signals: make(
+		chan struct{},
+		1,
+	)}
+	r, err := reconciler.New(
+		reconciler.Config{Policy: policy, CheckInterval: checkInterval},
+		svc,
+		h.health,
+		h.signals,
+		time.Now,
+		slog.New(h.log),
+	)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
+
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
-	h.cancel, h.wait = cancel, sync.OnceValue(func() error { return <-done })
+
+	h.cancel = cancel
+	h.wait = sync.OnceValue(func() error { return <-done })
+
 	t.Cleanup(func() {
 		cancel()
+
 		_ = h.wait()
 	})
 	synctest.Wait()
@@ -172,6 +198,7 @@ func runService(t *testing.T, policy reconciler.Policy, svc reconciler.Service, 
 
 func (h *harness) signal() {
 	h.signals <- struct{}{}
+
 	synctest.Wait()
 }
 
@@ -203,7 +230,9 @@ func TestReconciler_report(t *testing.T) {
 // backoff delay (1 s).
 func TestReconciler_enforce(t *testing.T) {
 	t.Parallel()
+
 	missing := external(obs(dns.StatusUnknown, 1))
+
 	missing.FileExists = false
 	for name, drift := range map[string]dns.Observation{
 		"drifted": external(obs(dns.StatusDrifted, 1)),
@@ -212,7 +241,13 @@ func TestReconciler_enforce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
+				svc := &fakeService{observed: obs(
+					dns.StatusInSync,
+					1,
+				), reapplied: obs(
+					dns.StatusInSync,
+					1,
+				)}
 				h := run(t, reconciler.PolicyEnforce, svc)
 				svc.set(func(s *fakeService) { s.observed = drift })
 				h.signal()
@@ -234,17 +269,25 @@ func TestReconciler_enforce(t *testing.T) {
 // after 5 minutes without external changes or reapplies.
 func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Parallel()
+
 	for _, name := range []string{"rewritten"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
+				svc := &fakeService{observed: obs(
+					dns.StatusInSync,
+					1,
+				), reapplied: obs(
+					dns.StatusInSync,
+					1,
+				)}
 				h := run(t, reconciler.PolicyEnforce, svc)
 				svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
 
 				signalled := make([]time.Time, 0, 5)
 				for range 5 {
 					signalled = append(signalled, time.Now())
+
 					h.signal() // DHCP rewrote the file again
 					time.Sleep(time.Minute)
 					synctest.Wait()
@@ -252,14 +295,21 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 
 				ts := svc.reapplies()
 				require.Len(t, ts, 5)
+
 				delays := make([]time.Duration, 0, len(ts))
 				for i := range ts {
 					delays = append(delays, ts[i].Sub(signalled[i]))
 				}
+
 				assert.Equal(t, []time.Duration{
 					time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second,
 				}, delays)
-				assert.GreaterOrEqual(t, h.log.count(), 4, "Warn with the counter from the second reapply")
+				assert.GreaterOrEqual(
+					t,
+					h.log.count(),
+					4,
+					"Warn with the counter from the second reapply",
+				)
 			})
 		})
 	}
@@ -267,10 +317,18 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("delays_grow", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusDrifted, 1)}
+			svc := &fakeService{observed: obs(
+				dns.StatusInSync,
+				1,
+			), reapplied: obs(
+				dns.StatusDrifted,
+				1,
+			)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
+
 			start := time.Now()
+
 			h.signal()
 
 			time.Sleep(10*time.Minute + time.Second)
@@ -282,6 +340,7 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 			assert.Equal(t, []time.Duration{
 				2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second,
 			}, gaps(ts)[:5])
+
 			for _, g := range gaps(ts) {
 				assert.LessOrEqual(t, g, 5*time.Minute, "capped at 5 minutes")
 			}
@@ -291,22 +350,31 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("holds_at_cap", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
+			svc := &fakeService{observed: obs(
+				dns.StatusInSync,
+				1,
+			), reapplied: obs(
+				dns.StatusInSync,
+				1,
+			)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
 			h.signal()
+
 			for range 14 {
 				n := len(svc.reapplies())
 				for len(svc.reapplies()) == n {
 					time.Sleep(time.Second)
 					synctest.Wait()
 				}
+
 				time.Sleep(200 * time.Millisecond) // the watcher's debounce
 				h.signal()
 			}
 
 			g := gaps(svc.reapplies())
 			require.Len(t, g, 13)
+
 			for _, d := range g[9:] {
 				assert.Equal(t, 5*time.Minute+200*time.Millisecond, d, "stays at the cap")
 			}
@@ -316,16 +384,24 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("apply_failure_during_drift_wait", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusDrifted, 1)}
+			svc := &fakeService{observed: obs(
+				dns.StatusInSync,
+				1,
+			), reapplied: obs(
+				dns.StatusDrifted,
+				1,
+			)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
 			h.signal()
 			time.Sleep(10 * time.Minute)
 			synctest.Wait()
+
 			n := len(svc.reapplies())
 
 			pending := obs(dns.StatusDrifted, 2)
 			pending.ApplyPending = true
+
 			svc.set(func(s *fakeService) { s.observed = pending })
 			h.signal()
 			time.Sleep(time.Second)
@@ -338,16 +414,26 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	t.Run("reset_after_quiet", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusInSync, 1)}
+			svc := &fakeService{observed: obs(
+				dns.StatusInSync,
+				1,
+			), reapplied: obs(
+				dns.StatusInSync,
+				1,
+			)}
 			h := run(t, reconciler.PolicyEnforce, svc)
 			svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
+
 			for range 3 {
 				h.signal()
 				time.Sleep(10 * time.Second) // delays 1, 2, 4 s: grows
 			}
+
 			time.Sleep(5 * time.Minute) // quiet
+
 			before := len(svc.reapplies())
 			signalAt := time.Now()
+
 			h.signal()
 			time.Sleep(time.Second)
 			synctest.Wait()
@@ -365,7 +451,13 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 func TestReconciler_symlinkDuringBackoff(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		svc := &fakeService{observed: obs(dns.StatusInSync, 1), reapplied: obs(dns.StatusUnmanaged, 1)}
+		svc := &fakeService{observed: obs(
+			dns.StatusInSync,
+			1,
+		), reapplied: obs(
+			dns.StatusUnmanaged,
+			1,
+		)}
 		h := run(t, reconciler.PolicyEnforce, svc)
 		svc.set(func(s *fakeService) { s.observed = external(obs(dns.StatusDrifted, 1)) })
 		h.signal()
@@ -417,7 +509,9 @@ func TestReconciler_neverWipes(t *testing.T) {
 // enforce, not for a pending apply of ours, not at startup.
 func TestReconciler_symlink(t *testing.T) {
 	t.Parallel()
+
 	pending := external(obs(dns.StatusUnmanaged, 1))
+
 	pending.ApplyPending = true
 	for name, o := range map[string]dns.Observation{
 		"external":      external(obs(dns.StatusUnmanaged, 1)),
@@ -482,7 +576,9 @@ func TestReconciler_retryApply(t *testing.T) {
 		}
 		h := run(t, reconciler.PolicyReport, svc)
 		svc.set(func(s *fakeService) { s.observed = pending })
+
 		start := time.Now()
+
 		h.signal()
 
 		time.Sleep(time.Hour)
@@ -491,7 +587,11 @@ func TestReconciler_retryApply(t *testing.T) {
 		ts := svc.reapplies()
 		require.Len(t, ts, 4, "three failures, then success, then nothing")
 		assert.Equal(t, time.Second, ts[0].Sub(start))
-		assert.Equal(t, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second}, gaps(ts))
+		assert.Equal(
+			t,
+			[]time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second},
+			gaps(ts),
+		)
 	})
 }
 
@@ -499,6 +599,7 @@ func TestReconciler_retryApply(t *testing.T) {
 // is applied once, even under report; then report leaves the file alone.
 func TestReconciler_startWithDrift(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name string
 		obs  dns.Observation
@@ -554,7 +655,9 @@ type failFirstObserve struct {
 
 func (f *failFirstObserve) Observe(ctx context.Context) (dns.Observation, error) {
 	failed := false
+
 	f.once.Do(func() { failed = true })
+
 	if failed {
 		return dns.Observation{}, errInjected
 	}
@@ -567,7 +670,13 @@ func (f *failFirstObserve) Observe(ctx context.Context) (dns.Observation, error)
 func TestReconciler_startObserveFails(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fake := &fakeService{observed: obs(dns.StatusDrifted, 3), reapplied: obs(dns.StatusInSync, 3)}
+		fake := &fakeService{observed: obs(
+			dns.StatusDrifted,
+			3,
+		), reapplied: obs(
+			dns.StatusInSync,
+			3,
+		)}
 		h := runService(t, reconciler.PolicyReport, &failFirstObserve{fakeService: fake}, fake)
 		require.Empty(t, fake.reapplies())
 
@@ -584,7 +693,13 @@ func TestReconciler_startApplyFails(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		failures := 2
-		svc := &fakeService{observed: obs(dns.StatusDrifted, 3), reapplied: obs(dns.StatusInSync, 3)}
+		svc := &fakeService{observed: obs(
+			dns.StatusDrifted,
+			3,
+		), reapplied: obs(
+			dns.StatusInSync,
+			3,
+		)}
 		svc.reapplyFn = func() error {
 			if failures > 0 {
 				failures--
@@ -595,6 +710,7 @@ func TestReconciler_startApplyFails(t *testing.T) {
 			return nil
 		}
 		start := time.Now()
+
 		run(t, reconciler.PolicyReport, svc)
 
 		time.Sleep(time.Hour)
@@ -602,8 +718,11 @@ func TestReconciler_startApplyFails(t *testing.T) {
 
 		ts := svc.reapplies()
 		require.Len(t, ts, 3)
-		assert.Equal(t, []time.Duration{0, time.Second, 3 * time.Second},
-			[]time.Duration{ts[0].Sub(start), ts[1].Sub(start), ts[2].Sub(start)})
+		assert.Equal(
+			t,
+			[]time.Duration{0, time.Second, 3 * time.Second},
+			[]time.Duration{ts[0].Sub(start), ts[1].Sub(start), ts[2].Sub(start)},
+		)
 	})
 }
 
@@ -650,8 +769,15 @@ func TestReconciler_stop(t *testing.T) {
 
 func TestNew_unknownPolicy(t *testing.T) {
 	t.Parallel()
-	_, err := reconciler.New(reconciler.Config{Policy: "fight"}, &fakeService{}, &fakeHealth{},
-		nil, time.Now, slog.New(slog.DiscardHandler))
+
+	_, err := reconciler.New(
+		reconciler.Config{Policy: "fight"},
+		&fakeService{},
+		&fakeHealth{},
+		nil,
+		time.Now,
+		slog.New(slog.DiscardHandler),
+	)
 
 	require.Error(t, err)
 }

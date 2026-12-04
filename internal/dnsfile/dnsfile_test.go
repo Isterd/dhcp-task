@@ -19,7 +19,12 @@ import (
 func newFile(t *testing.T) (dnsfile.File, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
-	rf, err := resolvfile.New(path, resolvfile.ModeAuto, atomicwrite.OS{}, slog.New(slog.DiscardHandler))
+	rf, err := resolvfile.New(
+		path,
+		resolvfile.ModeAuto,
+		atomicwrite.OS{},
+		slog.New(slog.DiscardHandler),
+	)
 	require.NoError(t, err)
 
 	return dnsfile.New(rf), path
@@ -40,7 +45,11 @@ func TestFile_Read(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []netip.Addr{netip.MustParseAddr("10.0.0.1")}, snap.Nameservers)
 	assert.Equal(t, []string{`line 2 nameserver "foo": not an IP address`}, snap.Malformed)
-	assert.Equal(t, string(resolvfile.Of([]byte("nameserver 10.0.0.1\nnameserver foo\n"))), snap.Fingerprint)
+	assert.Equal(
+		t,
+		string(resolvfile.Of([]byte("nameserver 10.0.0.1\nnameserver foo\n"))),
+		snap.Fingerprint,
+	)
 }
 
 // REQ-7, REQ-9: apply replaces only the nameserver block; a symlink is
@@ -54,7 +63,7 @@ func TestFile_Apply(t *testing.T) {
 
 	_, err = f.Apply(t.Context(), snap, []netip.Addr{netip.MustParseAddr("10.0.0.2")})
 	require.NoError(t, err)
-	b, err := os.ReadFile(path) //nolint:gosec // test file
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "search a\nnameserver 10.0.0.2\n", string(b))
 

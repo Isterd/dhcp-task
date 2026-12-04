@@ -21,12 +21,14 @@ func hostname() (string, error) { return "ctrl-a", nil }
 
 func golden(t *testing.T, path string, got []byte) {
 	t.Helper()
+
 	if *update {
 		require.NoError(t, os.WriteFile(path, got, 0o600))
 
 		return
 	}
-	want, err := os.ReadFile(path) //nolint:gosec // committed testdata
+
+	want, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, string(want), string(got), "golden %s (rerun with -update)", path)
 }
@@ -34,9 +36,11 @@ func golden(t *testing.T, path string, got []byte) {
 // REQ-12: valid configs load with the documented defaults.
 func TestLoadConfig_golden(t *testing.T) {
 	t.Parallel()
+
 	for _, name := range []string{"minimal", "full", "node_id_64", "durations", "debounce_10s"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			cfg, err := loadConfig(filepath.Join("testdata", "config", name+".yaml"), hostname)
 			require.NoError(t, err)
 
@@ -46,7 +50,11 @@ func TestLoadConfig_golden(t *testing.T) {
 			var compact, out bytes.Buffer
 			require.NoError(t, json.Compact(&compact, raw))
 			require.NoError(t, json.Indent(&out, compact.Bytes(), "", "  "))
-			golden(t, filepath.Join("testdata", "config", name+".golden.json"), append(out.Bytes(), '\n'))
+			golden(
+				t,
+				filepath.Join("testdata", "config", name+".golden.json"),
+				append(out.Bytes(), '\n'),
+			)
 		})
 	}
 }
@@ -54,6 +62,7 @@ func TestLoadConfig_golden(t *testing.T) {
 // REQ-12: a bad config refuses to start with an error naming the problem.
 func TestLoadConfig_errors(t *testing.T) {
 	t.Parallel()
+
 	tests := map[string]string{
 		"err_node_id_65":       "node_id",
 		"err_max_servers_0":    "max_servers",
@@ -75,6 +84,7 @@ func TestLoadConfig_errors(t *testing.T) {
 	for name, want := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			_, err := loadConfig(filepath.Join("testdata", "config", name+".yaml"), hostname)
 
 			require.Error(t, err)
@@ -85,9 +95,17 @@ func TestLoadConfig_errors(t *testing.T) {
 
 func TestLoadConfig_hostnameFails(t *testing.T) {
 	t.Parallel()
-	_, err := loadConfig(filepath.Join("testdata", "config", "minimal.yaml"), func() (string, error) {
-		return "", errors.New("no hostname")
-	})
+
+	_, err := loadConfig(
+		filepath.Join(
+			"testdata",
+			"config",
+			"minimal.yaml",
+		),
+		func() (string, error) {
+			return "", errors.New("no hostname")
+		},
+	)
 
 	require.ErrorContains(t, err, "node_id")
 }
@@ -95,11 +113,17 @@ func TestLoadConfig_hostnameFails(t *testing.T) {
 // REQ-12: the shipped example configs stay loadable.
 func TestLoadConfig_examples(t *testing.T) {
 	t.Parallel()
+
 	for _, path := range []string{"../../configs/config.yaml", "../../configs/local.yaml"} {
 		cfg, err := loadConfig(path, hostname)
 		require.NoError(t, err, path)
+
 		if strings.HasSuffix(path, "local.yaml") {
-			assert.True(t, strings.HasPrefix(cfg.GetStateDir(), ".local/"), "run-local never touches system paths")
+			assert.True(
+				t,
+				strings.HasPrefix(cfg.GetStateDir(), ".local/"),
+				"run-local never touches system paths",
+			)
 			assert.False(t, cfg.GetBackup().GetRequireMountpoint())
 		}
 	}
