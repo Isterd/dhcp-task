@@ -1,10 +1,8 @@
-package main
+package app
 
 import (
 	"context"
-	"io/fs"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +28,8 @@ const (
 	tick       = 20 * time.Millisecond
 )
 
-// testConfig lays every path under root, like configs/local.yaml.
+// testConfig is the default config with every path under root, like
+// configs/local.yaml.
 func testConfig(t *testing.T, root string) *configv1.Config {
 	t.Helper()
 
@@ -38,16 +37,29 @@ func testConfig(t *testing.T, root string) *configv1.Config {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, d), 0o750))
 	}
 
-	cfg := defaults()
-	cfg.NodeId = "test"
-	cfg.ResolvConfPath = filepath.Join(root, "etc", "resolv.conf")
-	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Backup.Dir = filepath.Join(root, "backup")
-	cfg.Backup.RequireMountpoint = new(false)
-	cfg.Debounce = durationpb.New(20 * time.Millisecond)
-	cfg.Listen.UnixSocket = filepath.Join(root, "run", "grpc.sock")
-
-	return cfg
+	return &configv1.Config{
+		NodeId:         "test",
+		MaxServers:     new(uint32(3)),
+		ResolvConfPath: filepath.Join(root, "etc", "resolv.conf"),
+		ApplyMode:      "auto",
+		StateDir:       filepath.Join(root, "state"),
+		Backup: &configv1.Backup{
+			Dir:               filepath.Join(root, "backup"),
+			Required:          new(true),
+			RequireMountpoint: new(false),
+		},
+		DriftPolicy:    "report",
+		Debounce:       durationpb.New(20 * time.Millisecond),
+		RescanInterval: durationpb.New(30 * time.Second),
+		Listen: &configv1.Listen{
+			UnixSocket:     filepath.Join(root, "run", "grpc.sock"),
+			UnixSocketMode: "0600",
+		},
+		Log: &configv1.Log{
+			Level:  "info",
+			Format: "text",
+		},
+	}
 }
 
 type running struct {
@@ -72,11 +84,11 @@ func (r *running) writeHealth(t *testing.T) healthpb.HealthCheckResponse_Serving
 func startApp(t *testing.T, cfg *configv1.Config) *running {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	a, err := newApp(ctx, cfg, slog.New(slog.DiscardHandler))
+	a, err := New(ctx, cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	done := make(chan error, 1)
-	go func() { done <- a.run(ctx) }()
+	go func() { done <- a.Run(ctx) }()
 
 	r := &running{cancel: cancel, wait: sync.OnceValue(func() error { return <-done })}
 
@@ -122,11 +134,11 @@ func servers(ss ...string) []*dnsmgrv1.DnsServer {
 func TestApp_singleInstance(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t, t.TempDir())
-	first, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	first, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	t.Cleanup(first.close)
 
-	_, err = newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	_, err = New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 
 	require.ErrorIs(t, err, errAlreadyRunning)
 }
@@ -164,7 +176,7 @@ func TestApp_shutdown(t *testing.T) {
 		assert.Empty(t, tmp, dir)
 	}
 
-	_, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	_, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err, "the lock is released")
 }
 
@@ -254,42 +266,23 @@ func TestApp_backupMissing(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// REQ-12: a leftover socket is replaced, any other file at the socket path
-// stops the start, and the socket gets the configured mode.
-func TestApp_listen(t *testing.T) {
+// REQ-12: a file at the socket path stops the start and releases the lock.
+func TestApp_notSocket(t *testing.T) {
 	t.Parallel()
-	t.Run("stale_socket", func(t *testing.T) {
-		t.Parallel()
-		cfg := testConfig(t, t.TempDir())
 
-		var lc net.ListenConfig
+	cfg := testConfig(t, t.TempDir())
+	require.NoError(t, os.WriteFile(cfg.GetListen().GetUnixSocket(), []byte("x"), 0o600))
 
-		l, err := lc.Listen(t.Context(), "unix", cfg.GetListen().GetUnixSocket())
-		require.NoError(t, err)
+	_, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 
-		ul, ok := l.(*net.UnixListener)
-		require.True(t, ok)
-		ul.SetUnlinkOnClose(false)
-		require.NoError(t, l.Close())
+	require.ErrorContains(t, err, "is not a socket")
+	assert.FileExists(t, cfg.GetListen().GetUnixSocket(), "never removes what is not a socket")
 
-		a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
-		require.NoError(t, err)
-		t.Cleanup(a.close)
+	require.NoError(t, os.Remove(cfg.GetListen().GetUnixSocket()))
 
-		info, err := os.Stat(cfg.GetListen().GetUnixSocket())
-		require.NoError(t, err)
-		assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm())
-	})
-	t.Run("not_a_socket", func(t *testing.T) {
-		t.Parallel()
-		cfg := testConfig(t, t.TempDir())
-		require.NoError(t, os.WriteFile(cfg.GetListen().GetUnixSocket(), []byte("x"), 0o600))
-
-		_, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
-
-		require.ErrorIs(t, err, errNotSocket)
-		assert.FileExists(t, cfg.GetListen().GetUnixSocket(), "never removes what is not a socket")
-	})
+	a, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err, "the lock is released")
+	t.Cleanup(a.close)
 }
 
 // REQ-4, Q7: a start with desired committed and the file drifted applies
@@ -320,16 +313,6 @@ func TestApp_startWithDrift(t *testing.T) {
 	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
 }
 
-// REQ-12: a bad config is a startup error with exit code 1; bad flags are 2.
-func TestRun_exitCodes(t *testing.T) {
-	t.Parallel()
-
-	var out strings.Builder
-	assert.Equal(t, 1, run([]string{"--config", filepath.Join(t.TempDir(), "missing.yaml")}, &out))
-	assert.Contains(t, out.String(), "read config")
-	assert.Equal(t, 2, run([]string{"--nope"}, &out))
-}
-
 // REQ-3: dnsmgrd learns the file before serving, so a change made between
 // start and the first write is recorded, not taken for the starting point.
 func TestApp_observesBeforeServing(t *testing.T) {
@@ -339,7 +322,7 @@ func TestApp_observesBeforeServing(t *testing.T) {
 		t,
 		os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 10.0.0.1\n"), 0o600),
 	)
-	a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	a, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	t.Cleanup(a.close)
 

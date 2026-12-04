@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -114,7 +115,7 @@ func TestLoadConfig_hostnameFails(t *testing.T) {
 func TestLoadConfig_examples(t *testing.T) {
 	t.Parallel()
 
-	for _, path := range []string{"../../configs/config.yaml", "../../configs/local.yaml"} {
+	for _, path := range []string{"../../../../configs/local.yaml"} {
 		cfg, err := loadConfig(path, hostname)
 		require.NoError(t, err, path)
 
@@ -127,4 +128,51 @@ func TestLoadConfig_examples(t *testing.T) {
 			assert.False(t, cfg.GetBackup().GetRequireMountpoint())
 		}
 	}
+}
+
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}
+
+// REQ-12: a duration from the file replaces the default whole; a merge of
+// proto messages would add it to the default's nanos (1s became 1.2s).
+func TestLoadConfig_durationReplacesDefault(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := loadConfig(writeConfig(t, "backup:\n  dir: /mnt/backup\ndebounce: 1s\n"), hostname)
+
+	require.NoError(t, err)
+	assert.Equal(t, time.Second, cfg.GetDebounce().AsDuration())
+	assert.Equal(t, 30*time.Second, cfg.GetRescanInterval().AsDuration())
+}
+
+// REQ-12: a key without a value keeps the default, also for a section;
+// a key set to zero or false overrides it.
+func TestLoadConfig_nullAndZero(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := loadConfig(
+		writeConfig(t, "backup:\n  dir: /mnt/backup\n  required: false\ndebounce:\nlisten:\nlog:\n  level:\n"),
+		hostname,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, 200*time.Millisecond, cfg.GetDebounce().AsDuration())
+	assert.Equal(t, "/run/dnsmgr/grpc.sock", cfg.GetListen().GetUnixSocket())
+	assert.Equal(t, "info", cfg.GetLog().GetLevel())
+	assert.False(t, cfg.GetBackup().GetRequired())
+	assert.True(t, cfg.GetBackup().GetRequireMountpoint())
+}
+
+func TestLoadConfig_emptyFile(t *testing.T) {
+	t.Parallel()
+
+	_, err := loadConfig(writeConfig(t, ""), hostname)
+
+	require.ErrorContains(t, err, "backup.dir")
 }

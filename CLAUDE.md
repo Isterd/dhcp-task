@@ -26,7 +26,7 @@ The original task and the stage prompts are in `docs/prompts/`.
 ## Layout
 
 ```
-cmd/dnsmgrd/            server: main, wiring (app.go — the only place deps are assembled), config; internal/grpc: gRPC server assembly, interceptors
+cmd/dnsmgrd/            server: main → internal/cli (cobra, config + embedded defaults) → internal/app (the only place deps are assembled) → internal/grpc (listeners, server, interceptors)
 client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclient (typed gRPC client)
 api/proto/              buf v2 module: dnsmgr/v1/dns.proto (API); go:generate in generate.go
 config/proto/           buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config

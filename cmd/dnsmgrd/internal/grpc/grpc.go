@@ -65,14 +65,3 @@ func newGRPCServer(
 
 	return srv, nil
 }
-
-func NewServer(reflectionEnabled bool, svc Service, log *slog.Logger) (*grpc.Server, *health.Health, error) {
-	h := health.New()
-
-	srv, err := newGRPCServer(reflectionEnabled, svc, h, log)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return srv, h, nil
-}

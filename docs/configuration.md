@@ -1,6 +1,6 @@
 # Конфигурация и эксплуатация dnsmgrd
 
-Конфиг — YAML, путь задаётся флагом `--config` (по умолчанию `/etc/dnsmgr/config.yaml`). Неизвестный ключ или невалидное значение — отказ старта с понятной ошибкой. Пример с комментариями — [`configs/config.yaml`](../configs/config.yaml), для локального запуска — [`configs/local.yaml`](../configs/local.yaml).
+Конфиг — YAML, путь задаётся флагом `--config` (по умолчанию `/etc/dnsmgr/config.yaml`). Неизвестный ключ или невалидное значение — отказ старта с понятной ошибкой. Дефолты с комментариями — [`cmd/dnsmgrd/internal/cli/default_config.yaml`](../cmd/dnsmgrd/internal/cli/default_config.yaml): единственное место, где они заданы; файл пользователя накладывается на них по ключам. Пример для локального запуска — [`configs/local.yaml`](../configs/local.yaml).
 
 | Ключ | По умолчанию | Смысл |
 |---|---|---|
