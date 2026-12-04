@@ -11,6 +11,7 @@ import (
 
 	"buf.build/go/protovalidate"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"sigs.k8s.io/yaml"
 
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
@@ -20,8 +21,9 @@ import (
 var defaultConfig []byte
 
 var (
-	errEmptyHostname = errors.New("empty hostname")
-	errDuplicateKey  = errors.New("key set twice")
+	errEmptyHostname    = errors.New("empty hostname")
+	errDuplicateKey     = errors.New("key set twice")
+	errUnknownEnumValue = errors.New("unknown value")
 )
 
 // Defaults returns the embedded defaults, unvalidated: backup.dir and
@@ -82,6 +84,10 @@ func Load(path string, hostname func() (string, error)) (*configv1.Config, error
 }
 
 func unmarshal(m map[string]any) (*configv1.Config, error) {
+	if err := normalizeEnums(m, (&configv1.Config{}).ProtoReflect().Descriptor()); err != nil {
+		return nil, err
+	}
+
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return nil, fmt.Errorf("marshal json: %w", err)
@@ -95,6 +101,94 @@ func unmarshal(m map[string]any) (*configv1.Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// normalizeEnums rewrites short enum values from YAML ("info") into proto
+// value names ("LOG_LEVEL_INFO"): protojson accepts only the latter.
+func normalizeEnums(m map[string]any, md protoreflect.MessageDescriptor) error {
+	for key, value := range m {
+		fd := md.Fields().ByName(protoreflect.Name(key))
+		if fd == nil || fd.IsList() || fd.IsMap() {
+			continue // unknown keys are reported by protojson
+		}
+
+		var err error
+
+		switch fd.Kind() { //nolint:exhaustive // only enums and nested messages hold enums
+		case protoreflect.EnumKind:
+			err = normalizeEnum(m, key, fd.Enum())
+		case protoreflect.MessageKind:
+			if sub, ok := value.(map[string]any); ok {
+				err = normalizeEnums(sub, fd.Message())
+				if err != nil {
+					err = fmt.Errorf("%s.%w", key, err)
+				}
+			}
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func normalizeEnum(m map[string]any, key string, ed protoreflect.EnumDescriptor) error {
+	short, ok := m[key].(string)
+	if !ok {
+		return nil // a number is left to protojson
+	}
+
+	name, err := enumValueName(ed, short)
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+
+	m[key] = name
+
+	return nil
+}
+
+// enumValueName takes the prefix from the zero value: LOG_LEVEL_UNSPECIFIED
+// gives LOG_LEVEL_, so "info" becomes LOG_LEVEL_INFO. Full names pass as is.
+func enumValueName(ed protoreflect.EnumDescriptor, short string) (string, error) {
+	values := ed.Values()
+
+	if values.ByName(protoreflect.Name(short)) != nil {
+		return short, nil
+	}
+
+	zero := values.ByNumber(0).Name()
+	prefix := strings.TrimSuffix(string(zero), "UNSPECIFIED")
+	name := protoreflect.Name(prefix + strings.ToUpper(short))
+
+	if values.ByName(name) == nil || name == zero {
+		return "", fmt.Errorf(
+			"%w %q, allowed: %s",
+			errUnknownEnumValue,
+			short,
+			allowedValues(values, prefix),
+		)
+	}
+
+	return string(name), nil
+}
+
+// allowedValues lists the short names a person writes: "debug, info".
+func allowedValues(values protoreflect.EnumValueDescriptors, prefix string) string {
+	names := make([]string, 0, values.Len())
+
+	for i := range values.Len() {
+		v := values.Get(i)
+		if v.Number() == 0 {
+			continue
+		}
+
+		names = append(names, strings.ToLower(strings.TrimPrefix(string(v.Name()), prefix)))
+	}
+
+	return strings.Join(names, ", ")
 }
 
 func defaultNodeID(cfg *configv1.Config, hostname func() (string, error)) error {

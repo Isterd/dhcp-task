@@ -84,7 +84,7 @@ func initStore(
 func initResolvFile(cfg *configv1.Config, log *slog.Logger) (*resolvfile.File, error) {
 	rf, err := resolvfile.New(
 		cfg.GetResolvConfPath(),
-		resolvfile.Mode(cfg.GetApplyMode()),
+		applyMode(cfg.GetApplyMode()),
 		atomicwrite.OS{},
 		log,
 	)
@@ -154,7 +154,7 @@ func initReconciler(
 ) (*reconciler.Reconciler, error) {
 	r, err := reconciler.New(
 		reconciler.Config{
-			Policy:        reconciler.Policy(cfg.GetDriftPolicy()),
+			Policy:        driftPolicy(cfg.GetDriftPolicy()),
 			CheckInterval: cfg.GetRescanInterval().AsDuration(),
 		},
 		svc,
@@ -168,4 +168,32 @@ func initReconciler(
 	}
 
 	return r, nil
+}
+
+// The config enums map to package types only here. An unknown value passes
+// through as its number, so the package rejects it with its own error.
+func applyMode(m configv1.ApplyMode) resolvfile.Mode {
+	switch m {
+	case configv1.ApplyMode_APPLY_MODE_AUTO:
+		return resolvfile.ModeAuto
+	case configv1.ApplyMode_APPLY_MODE_RENAME:
+		return resolvfile.ModeRename
+	case configv1.ApplyMode_APPLY_MODE_INPLACE:
+		return resolvfile.ModeInPlace
+	case configv1.ApplyMode_APPLY_MODE_UNSPECIFIED:
+	}
+
+	return resolvfile.Mode(m.String())
+}
+
+func driftPolicy(p configv1.DriftPolicy) reconciler.Policy {
+	switch p {
+	case configv1.DriftPolicy_DRIFT_POLICY_REPORT:
+		return reconciler.PolicyReport
+	case configv1.DriftPolicy_DRIFT_POLICY_ENFORCE:
+		return reconciler.PolicyEnforce
+	case configv1.DriftPolicy_DRIFT_POLICY_UNSPECIFIED:
+	}
+
+	return reconciler.Policy(p.String())
 }

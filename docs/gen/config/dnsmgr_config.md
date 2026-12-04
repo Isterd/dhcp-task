@@ -9,6 +9,11 @@
     - [Listen](#dnsmgr-config-v1-Listen)
     - [Log](#dnsmgr-config-v1-Log)
   
+    - [ApplyMode](#dnsmgr-config-v1-ApplyMode)
+    - [DriftPolicy](#dnsmgr-config-v1-DriftPolicy)
+    - [LogFormat](#dnsmgr-config-v1-LogFormat)
+    - [LogLevel](#dnsmgr-config-v1-LogLevel)
+  
 - [Scalar Value Types](#scalar-value-types)
 
 
@@ -50,11 +55,11 @@ protovalidate. Правила ниже относятся к конфигу по
 | node_id | [string](#string) |  | Идентификатор узла, записывается в состояние. По умолчанию — hostname (до 64 символов, HOST_NAME_MAX). |
 | max_servers | [uint32](#uint32) | optional | Максимальное число DNS-серверов в desired. По умолчанию 3. Больше трёх не допускается: glibc использует только первые три (MAXNS). optional: явный 0 должен отклоняться, а не заменяться дефолтом. |
 | resolv_conf_path | [string](#string) |  | Путь к управляемому resolv.conf. По умолчанию /etc/resolv.conf. |
-| apply_mode | [string](#string) |  | Способ записи resolv.conf: auto — rename, при EBUSY/EXDEV (bind mount) запись на месте; rename — только rename; inplace — всегда на месте. По умолчанию auto. |
+| apply_mode | [ApplyMode](#dnsmgr-config-v1-ApplyMode) |  | Способ записи resolv.conf. В YAML — короткое имя значения (auto) или полное (APPLY_MODE_AUTO). По умолчанию auto. |
 | bootstrap_from_resolv_conf | [bool](#bool) |  | Импортировать nameserver&#39;ы из resolv.conf при первом запуске (нет ни одной валидной копии состояния). По умолчанию false. |
 | state_dir | [string](#string) |  | Каталог основной копии состояния (системный диск). По умолчанию /var/lib/dnsmgr. |
 | backup | [Backup](#dnsmgr-config-v1-Backup) |  | Резервная копия состояния. |
-| drift_policy | [string](#string) |  | Политика при расхождении resolv.conf с desired: report — только показывать; enforce — возвращать desired с экспоненциальным backoff. По умолчанию report. |
+| drift_policy | [DriftPolicy](#dnsmgr-config-v1-DriftPolicy) |  | Политика при расхождении resolv.conf с desired. В YAML — короткое имя значения (report) или полное. По умолчанию report. |
 | debounce | [google.protobuf.Duration](#google-protobuf-Duration) |  | Пауза после последнего события файловой системы перед чтением resolv.conf. По умолчанию 0.2s. |
 | rescan_interval | [google.protobuf.Duration](#google-protobuf-Duration) |  | Период полного перечитывания resolv.conf и проверки резервного диска. По умолчанию 30s. |
 | listen | [Listen](#dnsmgr-config-v1-Listen) |  | Слушатели gRPC. |
@@ -91,14 +96,70 @@ protovalidate. Правила ниже относятся к конфигу по
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| level | [string](#string) |  | Уровень: debug, info, warn, error. По умолчанию info. |
-| format | [string](#string) |  | Формат: text или json. По умолчанию text. |
+| level | [LogLevel](#dnsmgr-config-v1-LogLevel) |  | Уровень. По умолчанию info. |
+| format | [LogFormat](#dnsmgr-config-v1-LogFormat) |  | Формат записей. По умолчанию text. |
+| add_source | [bool](#bool) |  | Добавлять в записи файл и строку вызова. По умолчанию false. |
 
 
 
 
 
  
+
+
+<a name="dnsmgr-config-v1-ApplyMode"></a>
+
+### ApplyMode
+Способ записи resolv.conf.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| APPLY_MODE_UNSPECIFIED | 0 | Не задан; в конфиге не допускается. |
+| APPLY_MODE_AUTO | 1 | rename, а при EBUSY/EXDEV/EROFS (bind mount) — запись на месте. |
+| APPLY_MODE_RENAME | 2 | Только rename; при bind mount запись завершается ошибкой. |
+| APPLY_MODE_INPLACE | 3 | Всегда запись на месте (truncate &#43; write). |
+
+
+
+<a name="dnsmgr-config-v1-DriftPolicy"></a>
+
+### DriftPolicy
+Политика при расхождении resolv.conf с desired.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| DRIFT_POLICY_UNSPECIFIED | 0 | Не задана; в конфиге не допускается. |
+| DRIFT_POLICY_REPORT | 1 | Только показывать расхождение в ListServers и логе. |
+| DRIFT_POLICY_ENFORCE | 2 | Возвращать desired после debounce, с экспоненциальным backoff. |
+
+
+
+<a name="dnsmgr-config-v1-LogFormat"></a>
+
+### LogFormat
+Формат записей лога.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| LOG_FORMAT_UNSPECIFIED | 0 | Не задан; в конфиге не допускается. |
+| LOG_FORMAT_TEXT | 1 | key=value, для человека. |
+| LOG_FORMAT_JSON | 2 | Одна JSON-запись на строку, для journald и сборщиков логов. |
+
+
+
+<a name="dnsmgr-config-v1-LogLevel"></a>
+
+### LogLevel
+Уровень логирования.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| LOG_LEVEL_UNSPECIFIED | 0 | Не задан; в конфиге не допускается. |
+| LOG_LEVEL_DEBUG | 1 | Всё, включая каждый RPC. |
+| LOG_LEVEL_INFO | 2 | Изменения состояния и внешние изменения файла. |
+| LOG_LEVEL_WARN | 3 | Только предупреждения и ошибки. |
+| LOG_LEVEL_ERROR | 4 | Только ошибки. |
+
 
  
 

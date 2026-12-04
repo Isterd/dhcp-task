@@ -2,7 +2,7 @@
   "node_id": "ctrl-a",
   "max_servers": 3,
   "resolv_conf_path": "/etc/resolv.conf",
-  "apply_mode": "auto",
+  "apply_mode": "APPLY_MODE_AUTO",
   "bootstrap_from_resolv_conf": false,
   "state_dir": "/var/lib/dnsmgr",
   "backup": {
@@ -10,7 +10,7 @@
     "required": true,
     "require_mountpoint": true
   },
-  "drift_policy": "report",
+  "drift_policy": "DRIFT_POLICY_REPORT",
   "debounce": "10s",
   "rescan_interval": "30s",
   "listen": {
@@ -20,7 +20,8 @@
     "reflection": false
   },
   "log": {
-    "level": "info",
-    "format": "text"
+    "level": "LOG_LEVEL_INFO",
+    "format": "LOG_FORMAT_TEXT",
+    "add_source": false
   }
 }

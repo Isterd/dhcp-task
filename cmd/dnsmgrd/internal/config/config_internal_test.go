@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
 )
 
 var update = flag.Bool("update", false, "update golden files")
@@ -155,7 +157,7 @@ func TestLoadConfig_nullAndZero(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 200*time.Millisecond, cfg.GetDebounce().AsDuration())
 	assert.Equal(t, "/run/dnsmgr/grpc.sock", cfg.GetListen().GetUnixSocket())
-	assert.Equal(t, "info", cfg.GetLog().GetLevel())
+	assert.Equal(t, configv1.LogLevel_LOG_LEVEL_INFO, cfg.GetLog().GetLevel())
 	assert.False(t, cfg.GetBackup().GetRequired())
 	assert.True(t, cfg.GetBackup().GetRequireMountpoint())
 }
@@ -174,10 +176,10 @@ func TestLoadConfig_emptyString(t *testing.T) {
 	)
 
 	require.NoError(t, err)
-	assert.Equal(t, "auto", cfg.GetApplyMode())
+	assert.Equal(t, configv1.ApplyMode_APPLY_MODE_AUTO, cfg.GetApplyMode())
 	assert.Equal(t, "/var/lib/dnsmgr", cfg.GetStateDir())
 	assert.Equal(t, "/run/dnsmgr/grpc.sock", cfg.GetListen().GetUnixSocket())
-	assert.Equal(t, "text", cfg.GetLog().GetFormat())
+	assert.Equal(t, configv1.LogFormat_LOG_FORMAT_TEXT, cfg.GetLog().GetFormat())
 }
 
 // protojson's lowerCamelCase names are accepted next to the proto
@@ -216,6 +218,85 @@ func TestDefaults(t *testing.T) {
 	got.GetBackup().Dir = want.GetBackup().GetDir()
 
 	assert.True(t, proto.Equal(want, got), "defaults %v, minimal %v", got, want)
+}
+
+// Enum values are written short (info) or as the full proto name; anything
+// else names the field and lists the short values.
+func TestLoadConfig_enums(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		yaml    string
+		want    configv1.LogLevel
+		wantErr string
+	}{
+		"short": {
+			yaml: "level: debug",
+			want: configv1.LogLevel_LOG_LEVEL_DEBUG,
+		},
+		"short_upper": {
+			yaml: "level: WARN",
+			want: configv1.LogLevel_LOG_LEVEL_WARN,
+		},
+		"full_name": {
+			yaml: "level: LOG_LEVEL_INFO",
+			want: configv1.LogLevel_LOG_LEVEL_INFO,
+		},
+		"unknown": {
+			yaml:    "level: verbose",
+			wantErr: `log.level: unknown value "verbose", allowed: debug, info, warn, error`,
+		},
+		"unspecified": {
+			yaml:    "level: unspecified",
+			wantErr: `log.level: unknown value "unspecified"`,
+		},
+		"unspecified_full_name": {
+			yaml:    "level: LOG_LEVEL_UNSPECIFIED",
+			wantErr: "log.level",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := Load(
+				writeConfig(t, "backup:\n  dir: /mnt/backup\nlog:\n  "+tt.yaml+"\n"),
+				hostname,
+			)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.GetLog().GetLevel())
+		})
+	}
+}
+
+func TestLoadConfig_enumFields(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(
+		writeConfig(
+			t,
+			"backup:\n  dir: /mnt/backup\napply_mode: inplace\ndrift_policy: enforce\n"+
+				"log:\n  format: json\n  add_source: true\n",
+		),
+		hostname,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, configv1.ApplyMode_APPLY_MODE_INPLACE, cfg.GetApplyMode())
+	assert.Equal(t, configv1.DriftPolicy_DRIFT_POLICY_ENFORCE, cfg.GetDriftPolicy())
+	assert.Equal(t, configv1.LogFormat_LOG_FORMAT_JSON, cfg.GetLog().GetFormat())
+	assert.True(t, cfg.GetLog().GetAddSource())
+
+	_, err = Load(writeConfig(t, "backup:\n  dir: /mnt/backup\ndrift_policy: fight\n"), hostname)
+
+	require.ErrorContains(t, err, `drift_policy: unknown value "fight", allowed: report, enforce`)
 }
 
 func TestLoadConfig_emptyFile(t *testing.T) {

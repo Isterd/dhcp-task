@@ -332,14 +332,14 @@ func TestApp_failsAfterListen(t *testing.T) {
 	t.Parallel()
 
 	cfg := testConfig(t, t.TempDir())
-	cfg.DriftPolicy = "fight"
+	cfg.DriftPolicy = configv1.DriftPolicy(99)
 
 	_, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 
 	require.ErrorContains(t, err, "drift policy")
 	assert.NoFileExists(t, cfg.GetListen().GetUnixSocket())
 
-	cfg.DriftPolicy = "report"
+	cfg.DriftPolicy = configv1.DriftPolicy_DRIFT_POLICY_REPORT
 
 	a, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err, "the lock is released")

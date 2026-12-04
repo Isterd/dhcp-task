@@ -1,5 +1,6 @@
 # Дефолты dnsmgrd — единственное место, где они заданы. Файл пользователя
-# накладывается поверх по ключам; ключ без значения берёт дефолт.
+# накладывается поверх по ключам; ключ без значения берёт дефолт. Значения
+# enum — короткие (info) или полные (LOG_LEVEL_INFO).
 node_id: ""                      # пусто — hostname
 max_servers: 3                   # 1..3
 resolv_conf_path: /etc/resolv.conf
@@ -21,3 +22,4 @@ listen:
 log:
   level: info                    # debug | info | warn | error
   format: text                   # text | json
+  add_source: false              # файл и строка вызова в каждой записи

@@ -23,6 +23,230 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Способ записи resolv.conf.
+type ApplyMode int32
+
+const (
+	// Не задан; в конфиге не допускается.
+	ApplyMode_APPLY_MODE_UNSPECIFIED ApplyMode = 0
+	// rename, а при EBUSY/EXDEV/EROFS (bind mount) — запись на месте.
+	ApplyMode_APPLY_MODE_AUTO ApplyMode = 1
+	// Только rename; при bind mount запись завершается ошибкой.
+	ApplyMode_APPLY_MODE_RENAME ApplyMode = 2
+	// Всегда запись на месте (truncate + write).
+	ApplyMode_APPLY_MODE_INPLACE ApplyMode = 3
+)
+
+// Enum value maps for ApplyMode.
+var (
+	ApplyMode_name = map[int32]string{
+		0: "APPLY_MODE_UNSPECIFIED",
+		1: "APPLY_MODE_AUTO",
+		2: "APPLY_MODE_RENAME",
+		3: "APPLY_MODE_INPLACE",
+	}
+	ApplyMode_value = map[string]int32{
+		"APPLY_MODE_UNSPECIFIED": 0,
+		"APPLY_MODE_AUTO":        1,
+		"APPLY_MODE_RENAME":      2,
+		"APPLY_MODE_INPLACE":     3,
+	}
+)
+
+func (x ApplyMode) Enum() *ApplyMode {
+	p := new(ApplyMode)
+	*p = x
+	return p
+}
+
+func (x ApplyMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ApplyMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_dnsmgr_config_v1_config_proto_enumTypes[0].Descriptor()
+}
+
+func (ApplyMode) Type() protoreflect.EnumType {
+	return &file_dnsmgr_config_v1_config_proto_enumTypes[0]
+}
+
+func (x ApplyMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ApplyMode.Descriptor instead.
+func (ApplyMode) EnumDescriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{0}
+}
+
+// Политика при расхождении resolv.conf с desired.
+type DriftPolicy int32
+
+const (
+	// Не задана; в конфиге не допускается.
+	DriftPolicy_DRIFT_POLICY_UNSPECIFIED DriftPolicy = 0
+	// Только показывать расхождение в ListServers и логе.
+	DriftPolicy_DRIFT_POLICY_REPORT DriftPolicy = 1
+	// Возвращать desired после debounce, с экспоненциальным backoff.
+	DriftPolicy_DRIFT_POLICY_ENFORCE DriftPolicy = 2
+)
+
+// Enum value maps for DriftPolicy.
+var (
+	DriftPolicy_name = map[int32]string{
+		0: "DRIFT_POLICY_UNSPECIFIED",
+		1: "DRIFT_POLICY_REPORT",
+		2: "DRIFT_POLICY_ENFORCE",
+	}
+	DriftPolicy_value = map[string]int32{
+		"DRIFT_POLICY_UNSPECIFIED": 0,
+		"DRIFT_POLICY_REPORT":      1,
+		"DRIFT_POLICY_ENFORCE":     2,
+	}
+)
+
+func (x DriftPolicy) Enum() *DriftPolicy {
+	p := new(DriftPolicy)
+	*p = x
+	return p
+}
+
+func (x DriftPolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DriftPolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_dnsmgr_config_v1_config_proto_enumTypes[1].Descriptor()
+}
+
+func (DriftPolicy) Type() protoreflect.EnumType {
+	return &file_dnsmgr_config_v1_config_proto_enumTypes[1]
+}
+
+func (x DriftPolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DriftPolicy.Descriptor instead.
+func (DriftPolicy) EnumDescriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{1}
+}
+
+// Уровень логирования.
+type LogLevel int32
+
+const (
+	// Не задан; в конфиге не допускается.
+	LogLevel_LOG_LEVEL_UNSPECIFIED LogLevel = 0
+	// Всё, включая каждый RPC.
+	LogLevel_LOG_LEVEL_DEBUG LogLevel = 1
+	// Изменения состояния и внешние изменения файла.
+	LogLevel_LOG_LEVEL_INFO LogLevel = 2
+	// Только предупреждения и ошибки.
+	LogLevel_LOG_LEVEL_WARN LogLevel = 3
+	// Только ошибки.
+	LogLevel_LOG_LEVEL_ERROR LogLevel = 4
+)
+
+// Enum value maps for LogLevel.
+var (
+	LogLevel_name = map[int32]string{
+		0: "LOG_LEVEL_UNSPECIFIED",
+		1: "LOG_LEVEL_DEBUG",
+		2: "LOG_LEVEL_INFO",
+		3: "LOG_LEVEL_WARN",
+		4: "LOG_LEVEL_ERROR",
+	}
+	LogLevel_value = map[string]int32{
+		"LOG_LEVEL_UNSPECIFIED": 0,
+		"LOG_LEVEL_DEBUG":       1,
+		"LOG_LEVEL_INFO":        2,
+		"LOG_LEVEL_WARN":        3,
+		"LOG_LEVEL_ERROR":       4,
+	}
+)
+
+func (x LogLevel) Enum() *LogLevel {
+	p := new(LogLevel)
+	*p = x
+	return p
+}
+
+func (x LogLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LogLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_dnsmgr_config_v1_config_proto_enumTypes[2].Descriptor()
+}
+
+func (LogLevel) Type() protoreflect.EnumType {
+	return &file_dnsmgr_config_v1_config_proto_enumTypes[2]
+}
+
+func (x LogLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LogLevel.Descriptor instead.
+func (LogLevel) EnumDescriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{2}
+}
+
+// Формат записей лога.
+type LogFormat int32
+
+const (
+	// Не задан; в конфиге не допускается.
+	LogFormat_LOG_FORMAT_UNSPECIFIED LogFormat = 0
+	// key=value, для человека.
+	LogFormat_LOG_FORMAT_TEXT LogFormat = 1
+	// Одна JSON-запись на строку, для journald и сборщиков логов.
+	LogFormat_LOG_FORMAT_JSON LogFormat = 2
+)
+
+// Enum value maps for LogFormat.
+var (
+	LogFormat_name = map[int32]string{
+		0: "LOG_FORMAT_UNSPECIFIED",
+		1: "LOG_FORMAT_TEXT",
+		2: "LOG_FORMAT_JSON",
+	}
+	LogFormat_value = map[string]int32{
+		"LOG_FORMAT_UNSPECIFIED": 0,
+		"LOG_FORMAT_TEXT":        1,
+		"LOG_FORMAT_JSON":        2,
+	}
+)
+
+func (x LogFormat) Enum() *LogFormat {
+	p := new(LogFormat)
+	*p = x
+	return p
+}
+
+func (x LogFormat) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LogFormat) Descriptor() protoreflect.EnumDescriptor {
+	return file_dnsmgr_config_v1_config_proto_enumTypes[3].Descriptor()
+}
+
+func (LogFormat) Type() protoreflect.EnumType {
+	return &file_dnsmgr_config_v1_config_proto_enumTypes[3]
+}
+
+func (x LogFormat) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LogFormat.Descriptor instead.
+func (LogFormat) EnumDescriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{3}
+}
+
 // Конфигурация dnsmgrd. Загружается из YAML (YAML → JSON → protojson),
 // незаданные поля заполняются дефолтами, затем конфиг проверяется
 // protovalidate. Правила ниже относятся к конфигу после применения дефолтов.
@@ -37,10 +261,9 @@ type Config struct {
 	MaxServers *uint32 `protobuf:"varint,2,opt,name=max_servers,json=maxServers,proto3,oneof" json:"max_servers,omitempty"`
 	// Путь к управляемому resolv.conf. По умолчанию /etc/resolv.conf.
 	ResolvConfPath string `protobuf:"bytes,3,opt,name=resolv_conf_path,json=resolvConfPath,proto3" json:"resolv_conf_path,omitempty"`
-	// Способ записи resolv.conf: auto — rename, при EBUSY/EXDEV (bind mount)
-	// запись на месте; rename — только rename; inplace — всегда на месте.
-	// По умолчанию auto.
-	ApplyMode string `protobuf:"bytes,4,opt,name=apply_mode,json=applyMode,proto3" json:"apply_mode,omitempty"`
+	// Способ записи resolv.conf. В YAML — короткое имя значения (auto)
+	// или полное (APPLY_MODE_AUTO). По умолчанию auto.
+	ApplyMode ApplyMode `protobuf:"varint,4,opt,name=apply_mode,json=applyMode,proto3,enum=dnsmgr.config.v1.ApplyMode" json:"apply_mode,omitempty"`
 	// Импортировать nameserver'ы из resolv.conf при первом запуске
 	// (нет ни одной валидной копии состояния). По умолчанию false.
 	BootstrapFromResolvConf bool `protobuf:"varint,5,opt,name=bootstrap_from_resolv_conf,json=bootstrapFromResolvConf,proto3" json:"bootstrap_from_resolv_conf,omitempty"`
@@ -49,10 +272,9 @@ type Config struct {
 	StateDir string `protobuf:"bytes,6,opt,name=state_dir,json=stateDir,proto3" json:"state_dir,omitempty"`
 	// Резервная копия состояния.
 	Backup *Backup `protobuf:"bytes,7,opt,name=backup,proto3" json:"backup,omitempty"`
-	// Политика при расхождении resolv.conf с desired: report — только
-	// показывать; enforce — возвращать desired с экспоненциальным backoff.
-	// По умолчанию report.
-	DriftPolicy string `protobuf:"bytes,8,opt,name=drift_policy,json=driftPolicy,proto3" json:"drift_policy,omitempty"`
+	// Политика при расхождении resolv.conf с desired. В YAML — короткое
+	// имя значения (report) или полное. По умолчанию report.
+	DriftPolicy DriftPolicy `protobuf:"varint,8,opt,name=drift_policy,json=driftPolicy,proto3,enum=dnsmgr.config.v1.DriftPolicy" json:"drift_policy,omitempty"`
 	// Пауза после последнего события файловой системы перед чтением
 	// resolv.conf. По умолчанию 0.2s.
 	Debounce *durationpb.Duration `protobuf:"bytes,9,opt,name=debounce,proto3" json:"debounce,omitempty"`
@@ -118,11 +340,11 @@ func (x *Config) GetResolvConfPath() string {
 	return ""
 }
 
-func (x *Config) GetApplyMode() string {
+func (x *Config) GetApplyMode() ApplyMode {
 	if x != nil {
 		return x.ApplyMode
 	}
-	return ""
+	return ApplyMode_APPLY_MODE_UNSPECIFIED
 }
 
 func (x *Config) GetBootstrapFromResolvConf() bool {
@@ -146,11 +368,11 @@ func (x *Config) GetBackup() *Backup {
 	return nil
 }
 
-func (x *Config) GetDriftPolicy() string {
+func (x *Config) GetDriftPolicy() DriftPolicy {
 	if x != nil {
 		return x.DriftPolicy
 	}
-	return ""
+	return DriftPolicy_DRIFT_POLICY_UNSPECIFIED
 }
 
 func (x *Config) GetDebounce() *durationpb.Duration {
@@ -323,10 +545,12 @@ func (x *Listen) GetReflection() bool {
 // Логирование (log/slog).
 type Log struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Уровень: debug, info, warn, error. По умолчанию info.
-	Level string `protobuf:"bytes,1,opt,name=level,proto3" json:"level,omitempty"`
-	// Формат: text или json. По умолчанию text.
-	Format        string `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
+	// Уровень. По умолчанию info.
+	Level LogLevel `protobuf:"varint,1,opt,name=level,proto3,enum=dnsmgr.config.v1.LogLevel" json:"level,omitempty"`
+	// Формат записей. По умолчанию text.
+	Format LogFormat `protobuf:"varint,2,opt,name=format,proto3,enum=dnsmgr.config.v1.LogFormat" json:"format,omitempty"`
+	// Добавлять в записи файл и строку вызова. По умолчанию false.
+	AddSource     bool `protobuf:"varint,3,opt,name=add_source,json=addSource,proto3" json:"add_source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -361,36 +585,45 @@ func (*Log) Descriptor() ([]byte, []int) {
 	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *Log) GetLevel() string {
+func (x *Log) GetLevel() LogLevel {
 	if x != nil {
 		return x.Level
 	}
-	return ""
+	return LogLevel_LOG_LEVEL_UNSPECIFIED
 }
 
-func (x *Log) GetFormat() string {
+func (x *Log) GetFormat() LogFormat {
 	if x != nil {
 		return x.Format
 	}
-	return ""
+	return LogFormat_LOG_FORMAT_UNSPECIFIED
+}
+
+func (x *Log) GetAddSource() bool {
+	if x != nil {
+		return x.AddSource
+	}
+	return false
 }
 
 var File_dnsmgr_config_v1_config_proto protoreflect.FileDescriptor
 
 const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"\n" +
-	"\x1ddnsmgr/config/v1/config.proto\x12\x10dnsmgr.config.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xba\x05\n" +
+	"\x1ddnsmgr/config/v1/config.proto\x12\x10dnsmgr.config.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xd8\x05\n" +
 	"\x06Config\x12\"\n" +
 	"\anode_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x06nodeId\x12/\n" +
 	"\vmax_servers\x18\x02 \x01(\rB\t\xbaH\x06*\x04\x18\x03(\x01H\x00R\n" +
 	"maxServers\x88\x01\x01\x121\n" +
-	"\x10resolv_conf_path\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0eresolvConfPath\x12;\n" +
+	"\x10resolv_conf_path\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0eresolvConfPath\x12F\n" +
 	"\n" +
-	"apply_mode\x18\x04 \x01(\tB\x1c\xbaH\x19r\x17R\x04autoR\x06renameR\ainplaceR\tapplyMode\x12;\n" +
+	"apply_mode\x18\x04 \x01(\x0e2\x1b.dnsmgr.config.v1.ApplyModeB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\tapplyMode\x12;\n" +
 	"\x1abootstrap_from_resolv_conf\x18\x05 \x01(\bR\x17bootstrapFromResolvConf\x12$\n" +
 	"\tstate_dir\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\bstateDir\x128\n" +
-	"\x06backup\x18\a \x01(\v2\x18.dnsmgr.config.v1.BackupB\x06\xbaH\x03\xc8\x01\x01R\x06backup\x129\n" +
-	"\fdrift_policy\x18\b \x01(\tB\x16\xbaH\x13r\x11R\x06reportR\aenforceR\vdriftPolicy\x12C\n" +
+	"\x06backup\x18\a \x01(\v2\x18.dnsmgr.config.v1.BackupB\x06\xbaH\x03\xc8\x01\x01R\x06backup\x12L\n" +
+	"\fdrift_policy\x18\b \x01(\x0e2\x1d.dnsmgr.config.v1.DriftPolicyB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\vdriftPolicy\x12C\n" +
 	"\bdebounce\x18\t \x01(\v2\x19.google.protobuf.DurationB\f\xbaH\t\xaa\x01\x06\"\x02\b\n" +
 	"*\x00R\bdebounce\x12S\n" +
 	"\x0frescan_interval\x18\n" +
@@ -412,10 +645,33 @@ const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"tcpAddress\x12\x1e\n" +
 	"\n" +
 	"reflection\x18\x04 \x01(\bR\n" +
-	"reflection\"g\n" +
-	"\x03Log\x125\n" +
-	"\x05level\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1aR\x05debugR\x04infoR\x04warnR\x05errorR\x05level\x12)\n" +
-	"\x06format\x18\x02 \x01(\tB\x11\xbaH\x0er\fR\x04textR\x04jsonR\x06formatB\xc3\x01\n" +
+	"reflection\"\xa3\x01\n" +
+	"\x03Log\x12<\n" +
+	"\x05level\x18\x01 \x01(\x0e2\x1a.dnsmgr.config.v1.LogLevelB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x05level\x12?\n" +
+	"\x06format\x18\x02 \x01(\x0e2\x1b.dnsmgr.config.v1.LogFormatB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06format\x12\x1d\n" +
+	"\n" +
+	"add_source\x18\x03 \x01(\bR\taddSource*k\n" +
+	"\tApplyMode\x12\x1a\n" +
+	"\x16APPLY_MODE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fAPPLY_MODE_AUTO\x10\x01\x12\x15\n" +
+	"\x11APPLY_MODE_RENAME\x10\x02\x12\x16\n" +
+	"\x12APPLY_MODE_INPLACE\x10\x03*^\n" +
+	"\vDriftPolicy\x12\x1c\n" +
+	"\x18DRIFT_POLICY_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13DRIFT_POLICY_REPORT\x10\x01\x12\x18\n" +
+	"\x14DRIFT_POLICY_ENFORCE\x10\x02*w\n" +
+	"\bLogLevel\x12\x19\n" +
+	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fLOG_LEVEL_DEBUG\x10\x01\x12\x12\n" +
+	"\x0eLOG_LEVEL_INFO\x10\x02\x12\x12\n" +
+	"\x0eLOG_LEVEL_WARN\x10\x03\x12\x13\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x04*Q\n" +
+	"\tLogFormat\x12\x1a\n" +
+	"\x16LOG_FORMAT_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fLOG_FORMAT_TEXT\x10\x01\x12\x13\n" +
+	"\x0fLOG_FORMAT_JSON\x10\x02B\xc3\x01\n" +
 	"\x14com.dnsmgr.config.v1B\vConfigProtoP\x01Z<github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1;configv1\xa2\x02\x03DCX\xaa\x02\x10Dnsmgr.Config.V1\xca\x02\x10Dnsmgr\\Config\\V1\xe2\x02\x1cDnsmgr\\Config\\V1\\GPBMetadata\xea\x02\x12Dnsmgr::Config::V1b\x06proto3"
 
 var (
@@ -430,25 +686,34 @@ func file_dnsmgr_config_v1_config_proto_rawDescGZIP() []byte {
 	return file_dnsmgr_config_v1_config_proto_rawDescData
 }
 
+var file_dnsmgr_config_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_dnsmgr_config_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_dnsmgr_config_v1_config_proto_goTypes = []any{
-	(*Config)(nil),              // 0: dnsmgr.config.v1.Config
-	(*Backup)(nil),              // 1: dnsmgr.config.v1.Backup
-	(*Listen)(nil),              // 2: dnsmgr.config.v1.Listen
-	(*Log)(nil),                 // 3: dnsmgr.config.v1.Log
-	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
+	(ApplyMode)(0),              // 0: dnsmgr.config.v1.ApplyMode
+	(DriftPolicy)(0),            // 1: dnsmgr.config.v1.DriftPolicy
+	(LogLevel)(0),               // 2: dnsmgr.config.v1.LogLevel
+	(LogFormat)(0),              // 3: dnsmgr.config.v1.LogFormat
+	(*Config)(nil),              // 4: dnsmgr.config.v1.Config
+	(*Backup)(nil),              // 5: dnsmgr.config.v1.Backup
+	(*Listen)(nil),              // 6: dnsmgr.config.v1.Listen
+	(*Log)(nil),                 // 7: dnsmgr.config.v1.Log
+	(*durationpb.Duration)(nil), // 8: google.protobuf.Duration
 }
 var file_dnsmgr_config_v1_config_proto_depIdxs = []int32{
-	1, // 0: dnsmgr.config.v1.Config.backup:type_name -> dnsmgr.config.v1.Backup
-	4, // 1: dnsmgr.config.v1.Config.debounce:type_name -> google.protobuf.Duration
-	4, // 2: dnsmgr.config.v1.Config.rescan_interval:type_name -> google.protobuf.Duration
-	2, // 3: dnsmgr.config.v1.Config.listen:type_name -> dnsmgr.config.v1.Listen
-	3, // 4: dnsmgr.config.v1.Config.log:type_name -> dnsmgr.config.v1.Log
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	0, // 0: dnsmgr.config.v1.Config.apply_mode:type_name -> dnsmgr.config.v1.ApplyMode
+	5, // 1: dnsmgr.config.v1.Config.backup:type_name -> dnsmgr.config.v1.Backup
+	1, // 2: dnsmgr.config.v1.Config.drift_policy:type_name -> dnsmgr.config.v1.DriftPolicy
+	8, // 3: dnsmgr.config.v1.Config.debounce:type_name -> google.protobuf.Duration
+	8, // 4: dnsmgr.config.v1.Config.rescan_interval:type_name -> google.protobuf.Duration
+	6, // 5: dnsmgr.config.v1.Config.listen:type_name -> dnsmgr.config.v1.Listen
+	7, // 6: dnsmgr.config.v1.Config.log:type_name -> dnsmgr.config.v1.Log
+	2, // 7: dnsmgr.config.v1.Log.level:type_name -> dnsmgr.config.v1.LogLevel
+	3, // 8: dnsmgr.config.v1.Log.format:type_name -> dnsmgr.config.v1.LogFormat
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_dnsmgr_config_v1_config_proto_init() }
@@ -463,13 +728,14 @@ func file_dnsmgr_config_v1_config_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dnsmgr_config_v1_config_proto_rawDesc), len(file_dnsmgr_config_v1_config_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      4,
 			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_dnsmgr_config_v1_config_proto_goTypes,
 		DependencyIndexes: file_dnsmgr_config_v1_config_proto_depIdxs,
+		EnumInfos:         file_dnsmgr_config_v1_config_proto_enumTypes,
 		MessageInfos:      file_dnsmgr_config_v1_config_proto_msgTypes,
 	}.Build()
 	File_dnsmgr_config_v1_config_proto = out.File

@@ -24,15 +24,11 @@ message Config {
   }];
   // Путь к управляемому resolv.conf. По умолчанию /etc/resolv.conf.
   string resolv_conf_path = 3 [(buf.validate.field).string.min_len = 1];
-  // Способ записи resolv.conf: auto — rename, при EBUSY/EXDEV (bind mount)
-  // запись на месте; rename — только rename; inplace — всегда на месте.
-  // По умолчанию auto.
-  string apply_mode = 4 [(buf.validate.field).string = {
-    in: [
-      "auto",
-      "rename",
-      "inplace"
-    ]
+  // Способ записи resolv.conf. В YAML — короткое имя значения (auto)
+  // или полное (APPLY_MODE_AUTO). По умолчанию auto.
+  ApplyMode apply_mode = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
   }];
   // Импортировать nameserver'ы из resolv.conf при первом запуске
   // (нет ни одной валидной копии состояния). По умолчанию false.
@@ -42,14 +38,11 @@ message Config {
   string state_dir = 6 [(buf.validate.field).string.min_len = 1];
   // Резервная копия состояния.
   Backup backup = 7 [(buf.validate.field).required = true];
-  // Политика при расхождении resolv.conf с desired: report — только
-  // показывать; enforce — возвращать desired с экспоненциальным backoff.
-  // По умолчанию report.
-  string drift_policy = 8 [(buf.validate.field).string = {
-    in: [
-      "report",
-      "enforce"
-    ]
+  // Политика при расхождении resolv.conf с desired. В YAML — короткое
+  // имя значения (report) или полное. По умолчанию report.
+  DriftPolicy drift_policy = 8 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
   }];
   // Пауза после последнего события файловой системы перед чтением
   // resolv.conf. По умолчанию 0.2s.
@@ -98,20 +91,62 @@ message Listen {
 
 // Логирование (log/slog).
 message Log {
-  // Уровень: debug, info, warn, error. По умолчанию info.
-  string level = 1 [(buf.validate.field).string = {
-    in: [
-      "debug",
-      "info",
-      "warn",
-      "error"
-    ]
+  // Уровень. По умолчанию info.
+  LogLevel level = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
   }];
-  // Формат: text или json. По умолчанию text.
-  string format = 2 [(buf.validate.field).string = {
-    in: [
-      "text",
-      "json"
-    ]
+  // Формат записей. По умолчанию text.
+  LogFormat format = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
   }];
+  // Добавлять в записи файл и строку вызова. По умолчанию false.
+  bool add_source = 3;
+}
+
+// Способ записи resolv.conf.
+enum ApplyMode {
+  // Не задан; в конфиге не допускается.
+  APPLY_MODE_UNSPECIFIED = 0;
+  // rename, а при EBUSY/EXDEV/EROFS (bind mount) — запись на месте.
+  APPLY_MODE_AUTO = 1;
+  // Только rename; при bind mount запись завершается ошибкой.
+  APPLY_MODE_RENAME = 2;
+  // Всегда запись на месте (truncate + write).
+  APPLY_MODE_INPLACE = 3;
+}
+
+// Политика при расхождении resolv.conf с desired.
+enum DriftPolicy {
+  // Не задана; в конфиге не допускается.
+  DRIFT_POLICY_UNSPECIFIED = 0;
+  // Только показывать расхождение в ListServers и логе.
+  DRIFT_POLICY_REPORT = 1;
+  // Возвращать desired после debounce, с экспоненциальным backoff.
+  DRIFT_POLICY_ENFORCE = 2;
+}
+
+// Уровень логирования.
+enum LogLevel {
+  // Не задан; в конфиге не допускается.
+  LOG_LEVEL_UNSPECIFIED = 0;
+  // Всё, включая каждый RPC.
+  LOG_LEVEL_DEBUG = 1;
+  // Изменения состояния и внешние изменения файла.
+  LOG_LEVEL_INFO = 2;
+  // Только предупреждения и ошибки.
+  LOG_LEVEL_WARN = 3;
+  // Только ошибки.
+  LOG_LEVEL_ERROR = 4;
+}
+
+// Формат записей лога.
+enum LogFormat {
+  // Не задан; в конфиге не допускается.
+  LOG_FORMAT_UNSPECIFIED = 0;
+  // key=value, для человека.
+  LOG_FORMAT_TEXT = 1;
+  // Одна JSON-запись на строку, для journald и сборщиков логов.
+  LOG_FORMAT_JSON = 2;
 }

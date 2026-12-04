@@ -86,7 +86,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.log.Info(
 		"dnsmgrd started",
 		"resolv_conf", a.cfg.GetResolvConfPath(),
-		"drift_policy", a.cfg.GetDriftPolicy(),
+		"drift_policy", driftPolicy(a.cfg.GetDriftPolicy()),
 	)
 
 	err := eg.Wait()
