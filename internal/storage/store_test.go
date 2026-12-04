@@ -171,7 +171,7 @@ func ioErr(errno syscall.Errno) error {
 
 var newerSchemaDoc = []byte(`{"schema_version": 2, "generation": 99}` + "\n")
 
-// REQ-5: a committed change is in both copies before Save returns, stamped
+// A committed change is in both copies before Save returns, stamped
 // with the node id.
 func TestStore_Save_writesBothCopies(t *testing.T) {
 	t.Parallel()
@@ -190,7 +190,7 @@ func TestStore_Save_writesBothCopies(t *testing.T) {
 	assert.Equal(t, st, e.load(t))
 }
 
-// REQ-5, REQ-11: no copies at all is a first start: generation 0.
+// No copies at all is a first start: generation 0.
 func TestStore_Load_empty(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -203,7 +203,7 @@ func TestStore_Load_empty(t *testing.T) {
 	assert.DirExists(t, e.cfg.StateDir)
 }
 
-// REQ-5: recovery picks the valid copy with the highest generation and
+// Recovery picks the valid copy with the highest generation and
 // heals the other; a damaged copy is set aside, never deleted.
 func TestStore_Load(t *testing.T) {
 	t.Parallel()
@@ -407,7 +407,7 @@ func TestStore_Load(t *testing.T) {
 	}
 }
 
-// REQ-5: Load refuses to start rather than start empty when a copy may
+// Load refuses to start rather than start empty when a copy may
 // still hold the settings: a newer schema (downgrade) or an unreadable copy
 // with no valid one. Nothing is renamed or overwritten.
 func TestStore_Load_refuses(t *testing.T) {
@@ -474,7 +474,7 @@ func TestStore_Load_refuses(t *testing.T) {
 	}
 }
 
-// REQ-5: an unreadable copy is skipped but neither set aside nor
+// An unreadable copy is skipped but neither set aside nor
 // overwritten: EIO or EACCES does not prove it is corrupt.
 func TestStore_Load_unreadableCopy(t *testing.T) {
 	t.Parallel()
@@ -504,7 +504,7 @@ func TestStore_Load_unreadableCopy(t *testing.T) {
 	}
 }
 
-// REQ-5: a backup that can be read but not written is used for recovery
+// A backup that can be read but not written is used for recovery
 // and left as it is.
 func TestStore_Load_backupReadOnly(t *testing.T) {
 	t.Parallel()
@@ -522,7 +522,7 @@ func TestStore_Load_backupReadOnly(t *testing.T) {
 	assert.Equal(t, gen1Bytes, readBytes(t, e.backup()), "a read-only backup must not be healed")
 }
 
-// REQ-5: a copy that could not be read at Load is not replaced by the next
+// A copy that could not be read at Load is not replaced by the next
 // write either: it may hold a newer generation.
 func TestStore_Save_primaryUnreadable(t *testing.T) {
 	t.Parallel()
@@ -549,7 +549,7 @@ func TestStore_Save_primaryUnreadable(t *testing.T) {
 	assert.Equal(t, gen1Bytes, readBytes(t, e.backup()))
 }
 
-// REQ-5: a damaged or conflicting copy found right before a write is set
+// A damaged or conflicting copy found right before a write is set
 // aside, then both copies get the new generation.
 func TestStore_Save_suspectCopy(t *testing.T) {
 	t.Parallel()
@@ -605,7 +605,7 @@ func TestStore_Save_suspectCopy(t *testing.T) {
 	}
 }
 
-// REQ-6: with backup.required=false an unreadable backup copy is left
+// With backup.required=false an unreadable backup copy is left
 // alone and the primary is still written.
 func TestStore_Save_optionalBackupUnreadable(t *testing.T) {
 	t.Parallel()
@@ -623,7 +623,7 @@ func TestStore_Save_optionalBackupUnreadable(t *testing.T) {
 	assert.Equal(t, before, readBytes(t, e.backup()))
 }
 
-// REQ-5: a crash at any point of a write leaves a layout from which the
+// A crash at any point of a write leaves a layout from which the
 // highest valid generation wins and the copies are healed.
 func TestStore_Load_crash(t *testing.T) {
 	t.Parallel()
@@ -702,7 +702,7 @@ func TestStore_Load_crash(t *testing.T) {
 	}
 }
 
-// REQ-5: setting a copy aside twice in the same second keeps both files.
+// Setting a copy aside twice in the same second keeps both files.
 func TestStore_Load_setAsideCollision(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -716,7 +716,7 @@ func TestStore_Load_setAsideCollision(t *testing.T) {
 	assert.Len(t, corruptFiles(t, e.primary()), 2)
 }
 
-// REQ-5: a backup that was not mounted at startup but holds a newer
+// A backup that was not mounted at startup but holds a newer
 // generation is never overwritten with a lower one; only a restart is safe.
 func TestStore_Save_backupAhead(t *testing.T) {
 	t.Parallel()
@@ -744,7 +744,7 @@ func TestStore_Save_backupAhead(t *testing.T) {
 	assert.Equal(t, []netip.Addr{srvA, srvB}, st.Servers)
 }
 
-// REQ-5: a backup from a newer schema is not overwritten by a write.
+// A backup from a newer schema is not overwritten by a write.
 func TestStore_Save_backupNewerSchema(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -758,7 +758,7 @@ func TestStore_Save_backupNewerSchema(t *testing.T) {
 	assert.Equal(t, newerSchemaDoc, readBytes(t, e.backup()))
 }
 
-// REQ-6: an unreadable backup copy rejects the write before anything
+// An unreadable backup copy rejects the write before anything
 // changes.
 func TestStore_Save_backupUnreadable(t *testing.T) {
 	t.Parallel()
@@ -775,7 +775,7 @@ func TestStore_Save_backupUnreadable(t *testing.T) {
 	assert.Equal(t, before, readBytes(t, e.primary()))
 }
 
-// REQ-6: a write is rejected up front when the required backup is missing,
+// A write is rejected up front when the required backup is missing,
 // and nothing changes on disk.
 func TestStore_Save_backupRequiredMissing(t *testing.T) {
 	t.Parallel()
@@ -793,7 +793,7 @@ func TestStore_Save_backupRequiredMissing(t *testing.T) {
 	assert.NoDirExists(t, e.cfg.BackupDir)
 }
 
-// REQ-6: with backup.required=false the change goes to the primary only,
+// With backup.required=false the change goes to the primary only,
 // and the missing mount point is not created.
 func TestStore_Save_backupOptional(t *testing.T) {
 	t.Parallel()
@@ -811,7 +811,7 @@ func TestStore_Save_backupOptional(t *testing.T) {
 	assert.NoDirExists(t, e.cfg.BackupDir, "the backup mount point is never created")
 }
 
-// REQ-6: the store never creates directories on the backup side beyond its
+// The store never creates directories on the backup side beyond its
 // own subdirectory.
 func TestStore_Save_noMkdirAllOnBackup(t *testing.T) {
 	t.Parallel()
@@ -824,7 +824,7 @@ func TestStore_Save_noMkdirAllOnBackup(t *testing.T) {
 	e.assertCopiesEqual(t)
 }
 
-// REQ-5, REQ-6: a backup write failing at any step (ENOSPC included) is
+// A backup write failing at any step (ENOSPC included) is
 // rolled back by a compensating write with generation cur+2; HealBackup
 // then catches the backup up and a restart keeps the old servers.
 func TestStore_Save_backupFails(t *testing.T) {
@@ -866,7 +866,7 @@ func TestStore_Save_backupFails(t *testing.T) {
 	}
 }
 
-// REQ-5, REQ-6: after a compensated failure the next write continues the
+// After a compensated failure the next write continues the
 // generation: N+3 in both copies.
 func TestStore_Save_afterCompensation(t *testing.T) {
 	t.Parallel()
@@ -886,7 +886,7 @@ func TestStore_Save_afterCompensation(t *testing.T) {
 	assert.Equal(t, st, e.load(t))
 }
 
-// REQ-6: when the compensating write fails too, the store reports
+// When the compensating write fails too, the store reports
 // corruption; the primary keeps the rejected change, the backup the old one.
 func TestStore_Save_compensationFails(t *testing.T) {
 	t.Parallel()
@@ -906,7 +906,7 @@ func TestStore_Save_compensationFails(t *testing.T) {
 	assert.Positive(t, e.log.count(slog.LevelError))
 }
 
-// REQ-5: a primary write failing before its rename changes nothing.
+// A primary write failing before its rename changes nothing.
 func TestStore_Save_primaryFails(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -925,7 +925,7 @@ func TestStore_Save_primaryFails(t *testing.T) {
 	e.assertNoTemp(t)
 }
 
-// REQ-5: a primary renamed but not durable is compensated like a failed
+// A primary renamed but not durable is compensated like a failed
 // backup write, so the rejected change cannot come back on restart.
 func TestStore_Save_primaryNotDurable(t *testing.T) {
 	t.Parallel()
@@ -944,7 +944,7 @@ func TestStore_Save_primaryNotDurable(t *testing.T) {
 	assert.Equal(t, st, e.load(t))
 }
 
-// REQ-5: the generation, not updated_at, decides; a clock going backwards
+// The generation, not updated_at, decides; a clock going backwards
 // changes nothing.
 func TestStore_Save_clockBackwards(t *testing.T) {
 	t.Parallel()
@@ -976,7 +976,7 @@ func TestStore_Save_canceledContext(t *testing.T) {
 	assert.NoFileExists(t, e.primary())
 }
 
-// REQ-6: the backup counts as available only if its directory exists, is a
+// The backup counts as available only if its directory exists, is a
 // directory, is a mount point when required, and is writable.
 func TestStore_Available(t *testing.T) {
 	t.Parallel()
@@ -1060,7 +1060,7 @@ func TestStore_Available(t *testing.T) {
 	}
 }
 
-// REQ-6: a backup that missed changes is caught up; one that is current is
+// A backup that missed changes is caught up; one that is current is
 // left alone; one that cannot be read or written is reported.
 func TestStore_HealBackup(t *testing.T) {
 	t.Parallel()

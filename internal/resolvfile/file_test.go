@@ -118,7 +118,7 @@ func renameErr(errno syscall.Errno) error {
 	return &os.LinkError{Op: "rename", Old: "tmp", New: "resolv.conf", Err: errno}
 }
 
-// REQ-2, REQ-9: Read reports what is on disk right now, including a missing
+// Read reports what is on disk right now, including a missing
 // file, a symlink owned by another subsystem and a dangling symlink.
 func TestRead(t *testing.T) {
 	t.Parallel()
@@ -292,7 +292,7 @@ func TestNew_unknownMode(t *testing.T) {
 	require.ErrorIs(t, err, resolvfile.ErrUnknownMode)
 }
 
-// REQ-7, REQ-10: rename replaces the inode, in-place keeps it; rename mode
+// Rename replaces the inode, in-place keeps it; rename mode
 // with EBUSY fails instead of falling back.
 func TestApply_modes(t *testing.T) {
 	t.Parallel()
@@ -341,7 +341,7 @@ func TestApply_modes(t *testing.T) {
 	})
 }
 
-// REQ-10: in auto mode a bind-mounted file falls back to an in-place
+// In auto mode a bind-mounted file falls back to an in-place
 // write: rename fails with EBUSY or EXDEV, or under docker --read-only the
 // temp file cannot be created (EROFS). One Warn for the process lifetime.
 func TestApply_renameFallback(t *testing.T) {
@@ -398,7 +398,7 @@ func TestApply_renameFallback(t *testing.T) {
 	}
 }
 
-// REQ-10: a dir fsync that fails with EROFS after the rename is "not
+// A dir fsync that fails with EROFS after the rename is "not
 // durable", not a bind mount: success with a Warn, no in-place rewrite.
 func TestApply_notDurableEROFS(t *testing.T) {
 	t.Parallel()
@@ -413,7 +413,7 @@ func TestApply_notDurableEROFS(t *testing.T) {
 	assert.Equal(t, 0, e.fsys.Calls(atomicwritetest.OpOpenFile))
 }
 
-// REQ-9: a regular file is read with O_NOFOLLOW (a symlink swapped in after
+// A regular file is read with O_NOFOLLOW (a symlink swapped in after
 // Lstat fails the open); a symlink seen by Lstat is read through.
 func TestRead_flags(t *testing.T) {
 	t.Parallel()
@@ -438,7 +438,7 @@ func TestRead_flags(t *testing.T) {
 	assert.NotZero(t, flags[1]&syscall.O_NONBLOCK)
 }
 
-// REQ-10: other rename errors are not a bind mount: no fallback, no Warn.
+// Other rename errors are not a bind mount: no fallback, no Warn.
 func TestApply_noFallback(t *testing.T) {
 	t.Parallel()
 
@@ -460,7 +460,7 @@ func TestApply_noFallback(t *testing.T) {
 	}
 }
 
-// REQ-10: an in-place fallback that fails after the truncate is reported
+// An in-place fallback that fails after the truncate is reported
 // as a failed apply (the caller retries); see the spec's limitations for
 // the truncated file it can leave.
 func TestApply_fallbackFails(t *testing.T) {
@@ -483,7 +483,7 @@ func TestApply_fallbackFails(t *testing.T) {
 	}
 }
 
-// REQ-7: mode and owner of the existing file survive both write styles; a
+// Mode and owner of the existing file survive both write styles; a
 // new file gets 0644.
 func TestApply_preservesMode(t *testing.T) {
 	t.Parallel()
@@ -528,7 +528,7 @@ func TestApply_preservesMode(t *testing.T) {
 	}
 }
 
-// REQ-9: a symlink is never written, in any mode.
+// A symlink is never written, in any mode.
 func TestApply_symlink(t *testing.T) {
 	t.Parallel()
 
@@ -550,7 +550,7 @@ func TestApply_symlink(t *testing.T) {
 	}
 }
 
-// REQ-9: a symlink that appears after Apply's check is not written: the
+// A symlink that appears after Apply's check is not written: the
 // writer's own check catches it (rename and in-place), and O_NOFOLLOW
 // catches one that appears even after that (in-place). For rename the
 // window between the writer's Lstat and rename(2) remains: see the spec's
@@ -595,7 +595,7 @@ func TestApply_inplaceNoFollow(t *testing.T) {
 	}
 }
 
-// REQ-10: no temp file is left after a failed write or a fallback, and
+// No temp file is left after a failed write or a fallback, and
 // leftovers of a crash are removed at startup.
 func TestApply_noTmpLeft(t *testing.T) {
 	t.Parallel()
@@ -626,7 +626,7 @@ func TestApply_noTmpLeft(t *testing.T) {
 	})
 }
 
-// REQ-10: a write whose dir fsync failed has replaced the content: it is
+// A write whose dir fsync failed has replaced the content: it is
 // reported as done, with a Warn.
 func TestApply_notDurable(t *testing.T) {
 	t.Parallel()
@@ -668,7 +668,7 @@ func apply(t *testing.T, f *resolvfile.File, content string) (dns.Fingerprint, e
 	)
 }
 
-// REQ-2, REQ-8: Read parses the nameservers and reports the lines
+// Read parses the nameservers and reports the lines
 // resolvers ignore.
 func TestRead_parsed(t *testing.T) {
 	t.Parallel()
@@ -686,7 +686,7 @@ func TestRead_parsed(t *testing.T) {
 	assert.Equal(t, resolvfile.Of([]byte(content)), snap.Fingerprint)
 }
 
-// REQ-7, REQ-9: Apply replaces only the nameserver block; a symlink is
+// Apply replaces only the nameserver block; a symlink is
 // reported as unmanaged.
 func TestApply_nameserverBlock(t *testing.T) {
 	t.Parallel()

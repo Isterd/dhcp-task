@@ -8,7 +8,6 @@ Service that manages the DNS servers (the `nameserver` entries of `/etc/resolv.c
 
 The behaviour is defined by the spec — **source of truth**, requirements numbered `REQ-N`:
 `docs/specs/0001-dns-management/README.md` (created in stage 1).
-The original task and the stage prompts are in `docs/prompts/`.
 
 ## Invariants — never break these
 
@@ -87,7 +86,7 @@ Subagents: `reviewer` (independent review, read-only), `failure-qa` (failure-sce
 - Tests:
   - no `time.Sleep` synchronisation;
   - `-race` always;
-  - `// REQ-N` comment on tests that prove a requirement.
+  - no `REQ-N` in code or tests: names describe the case; the REQ → test link is the spec's "Проверка" and failure-scenario table.
 - `//nolint:<linter> // <reason>` only. Many identical `nolint` in one file → one `exclusions.rules` entry.
 - Density (`wsl_v5`): a blank line between logical blocks (a step + its error check); one assignment per line, no `a, b := x, y`; a call or signature over ~100 columns puts every argument on its own line.
 - Comments only where non-obvious (invariant, ordering, OS quirk, reason). No package comments, no `doc.go`, no godoc that restates the signature.

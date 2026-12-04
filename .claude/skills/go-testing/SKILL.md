@@ -5,7 +5,7 @@ description: Use when writing, reviewing or debugging Go tests in this repositor
 
 # Go testing (dnsmgr)
 
-Read `CLAUDE.md` first. Each test should prove a behaviour from the spec. When a test covers a requirement, name it in a comment: `// REQ-5: ...`. The reviewer uses these comments to check coverage.
+Read `CLAUDE.md` first. Each test should prove a behaviour from the spec. The name of the test and its subtests describes the situation (`TestStore_Load/backup_newer_than_primary`); no `// REQ-N` comments. The REQ → test link lives only in the spec ("Проверка" of each REQ, the "Тест" column of "Сценарии отказов"), and the reviewer checks coverage there.
 
 ## 1. Shape
 
@@ -108,5 +108,5 @@ Commit seed inputs under `testdata/fuzz/`.
 - [ ] Fakes for narrow stateful interfaces; mockery only where interactions matter.
 - [ ] Only `t.TempDir()` paths; root-sensitive tests skip under root.
 - [ ] No `time.Sleep` synchronisation; synctest for timers, `Eventually` for real FS events.
-- [ ] Requirement comments (`// REQ-N`) on tests that prove a requirement.
+- [ ] The test name describes the situation; the spec's "Проверка" names this test if it proves a REQ.
 - [ ] Passes with `-race -count=1`, repeated with `-count=20` for the watcher/reconciler packages before committing.

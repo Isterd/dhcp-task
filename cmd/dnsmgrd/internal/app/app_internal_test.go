@@ -120,7 +120,7 @@ func servers(ss ...string) []*dnsmgrv1.DnsServer {
 	return out
 }
 
-// REQ-12: a second instance on the same state_dir refuses to start.
+// A second instance on the same state_dir refuses to start.
 func TestApp_singleInstance(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t, t.TempDir())
@@ -133,7 +133,7 @@ func TestApp_singleInstance(t *testing.T) {
 	require.ErrorIs(t, err, errAlreadyRunning)
 }
 
-// REQ-1, REQ-12: the daemon serves over its unix socket, a stop during a
+// The daemon serves over its unix socket, a stop during a
 // write lets it finish, and nothing is left behind.
 func TestApp_shutdown(t *testing.T) {
 	t.Parallel()
@@ -170,9 +170,9 @@ func TestApp_shutdown(t *testing.T) {
 	require.NoError(t, err, "the lock is released")
 }
 
-// REQ-11: bootstrap imports the file and never rewrites it, also when the
+// Bootstrap imports the file and never rewrites it, also when the
 // import leaves it DRIFTED (more than max_servers, a malformed line) and
-// the startup apply-once (Q7) runs.
+// the startup apply-once runs.
 func TestApp_bootstrap(t *testing.T) {
 	t.Parallel()
 
@@ -221,7 +221,7 @@ func TestApp_bootstrap(t *testing.T) {
 	}
 }
 
-// REQ-6, REQ-12: without the backup the daemon starts, reads work, writes
+// Without the backup the daemon starts, reads work, writes
 // are refused and write health is NOT_SERVING; the backup coming back
 // restores writes without a restart.
 func TestApp_backupMissing(t *testing.T) {
@@ -256,7 +256,7 @@ func TestApp_backupMissing(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// REQ-12: a file at the socket path stops the start and releases the lock.
+// A file at the socket path stops the start and releases the lock.
 func TestApp_notSocket(t *testing.T) {
 	t.Parallel()
 
@@ -275,7 +275,7 @@ func TestApp_notSocket(t *testing.T) {
 	t.Cleanup(a.close)
 }
 
-// REQ-4, Q7: a start with desired committed and the file drifted applies
+// A start with desired committed and the file drifted applies
 // desired once, even under report.
 func TestApp_startWithDrift(t *testing.T) {
 	t.Parallel()
@@ -303,7 +303,7 @@ func TestApp_startWithDrift(t *testing.T) {
 	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
 }
 
-// REQ-3: dnsmgrd learns the file before serving, so a change made between
+// dnsmgrd learns the file before serving, so a change made between
 // start and the first write is recorded, not taken for the starting point.
 func TestApp_observesBeforeServing(t *testing.T) {
 	t.Parallel()
@@ -326,7 +326,7 @@ func TestApp_observesBeforeServing(t *testing.T) {
 	assert.False(t, a.svc.List(t.Context()).LastExternalChangeAt.IsZero())
 }
 
-// REQ-12: a startup failure after the listener is open removes the socket
+// A startup failure after the listener is open removes the socket
 // and releases the lock.
 func TestApp_failsAfterListen(t *testing.T) {
 	t.Parallel()
@@ -346,7 +346,7 @@ func TestApp_failsAfterListen(t *testing.T) {
 	t.Cleanup(a.close)
 }
 
-// REQ-5: a state copy from a newer schema refuses the start before the
+// A state copy from a newer schema refuses the start before the
 // listener is open, and releases the lock.
 func TestApp_loadFails(t *testing.T) {
 	t.Parallel()

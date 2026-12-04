@@ -135,7 +135,7 @@ func startDrained(t *testing.T) *harness {
 	return h
 }
 
-// REQ-3: a burst of events gives exactly one signal, one debounce after the
+// A burst of events gives exactly one signal, one debounce after the
 // last event, and none before.
 func TestWatcher_debounce(t *testing.T) {
 	t.Parallel()
@@ -156,7 +156,7 @@ func TestWatcher_debounce(t *testing.T) {
 	})
 }
 
-// REQ-3: a partial in-place write (truncate, pause shorter than the
+// A partial in-place write (truncate, pause shorter than the
 // debounce, rest) settles into exactly one signal.
 func TestWatcher_partialWrite(t *testing.T) {
 	t.Parallel()
@@ -174,7 +174,7 @@ func TestWatcher_partialWrite(t *testing.T) {
 	})
 }
 
-// REQ-3: events for other names in the directory are ignored.
+// Events for other names in the directory are ignored.
 func TestWatcher_otherNames(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -188,7 +188,7 @@ func TestWatcher_otherNames(t *testing.T) {
 	})
 }
 
-// REQ-3: an fsnotify error (queue overflow) triggers an immediate rescan.
+// An fsnotify error (queue overflow) triggers an immediate rescan.
 func TestWatcher_overflow(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestWatcher_overflow(t *testing.T) {
 	})
 }
 
-// REQ-3: without any event, a rescan signal comes every rescan interval.
+// Without any event, a rescan signal comes every rescan interval.
 func TestWatcher_rescan(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -213,7 +213,7 @@ func TestWatcher_rescan(t *testing.T) {
 	})
 }
 
-// REQ-2, REQ-3: when the directory disappears the watch is dropped and
+// When the directory disappears the watch is dropped and
 // re-installed on a later rescan; a directory missing at start is retried
 // the same way.
 func TestWatcher_dirRemoved(t *testing.T) {

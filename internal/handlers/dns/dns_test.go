@@ -108,7 +108,6 @@ var observation = dns.Observation{
 	ObservedAt: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC),
 }
 
-// REQ-2.
 func TestReadService_List(t *testing.T) {
 	t.Parallel()
 
@@ -128,7 +127,6 @@ func TestReadService_List(t *testing.T) {
 	assert.Equal(t, observation.ObservedAt, st.GetObservedAt().AsTime())
 }
 
-// REQ-1.
 func TestWriteService_AddRemove(t *testing.T) {
 	t.Parallel()
 
@@ -152,7 +150,7 @@ func TestWriteService_AddRemove(t *testing.T) {
 	assert.Equal(t, dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED, rr.GetState().GetStatus())
 }
 
-// REQ-9: a domain error reaches the client mapped, with its details.
+// A domain error reaches the client mapped, with its details.
 func TestWriteService_error(t *testing.T) {
 	t.Parallel()
 
@@ -178,7 +176,7 @@ func TestWriteService_error(t *testing.T) {
 	assert.Equal(t, "7", info.GetMetadata()["generation"])
 }
 
-// REQ-8: an empty request rejected by the domain gets the same field
+// An empty request rejected by the domain gets the same field
 // violation as protovalidate gives.
 func TestWriteService_noServers(t *testing.T) {
 	t.Parallel()
@@ -205,7 +203,7 @@ func TestWriteService_noServers(t *testing.T) {
 	assert.Equal(t, []string{"servers"}, fields)
 }
 
-// REQ-6: a write that meets an unavailable backup or corrupted state takes
+// A write that meets an unavailable backup or corrupted state takes
 // write health down at once, not at the next periodic check.
 func TestWriteService_healthAfterFailure(t *testing.T) {
 	t.Parallel()

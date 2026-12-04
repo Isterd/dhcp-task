@@ -81,7 +81,7 @@ var states = map[string]dnsclient.State{
 	},
 }
 
-// REQ-13: list output for every status, as a table and as JSON.
+// List output for every status, as a table and as JSON.
 func TestList_golden(t *testing.T) {
 	t.Parallel()
 
@@ -102,7 +102,7 @@ func TestList_golden(t *testing.T) {
 	}
 }
 
-// REQ-1, REQ-13: add and remove send the addresses in order and print the
+// Add and remove send the addresses in order and print the
 // resulting state.
 func TestCLI_addRemove(t *testing.T) {
 	t.Parallel()
@@ -120,7 +120,7 @@ func TestCLI_addRemove(t *testing.T) {
 	assert.Equal(t, []string{srv2}, s.Got())
 }
 
-// REQ-13: relative socket paths (make run-local) must dial.
+// Relative socket paths (make run-local) must dial.
 func TestTarget(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "unix:.local/run/grpc.sock", cli.Target(".local/run/grpc.sock", ""))
@@ -128,7 +128,7 @@ func TestTarget(t *testing.T) {
 	assert.Equal(t, "h:7000", cli.Target("/run/dnsmgr/grpc.sock", "h:7000"))
 }
 
-// REQ-13: 2 for what the CLI rejects itself, 1 for anything after calling.
+// 2 for what the CLI rejects itself, 1 for anything after calling.
 func TestExitCodes(t *testing.T) {
 	t.Parallel()
 
@@ -171,7 +171,7 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
-// REQ-13: errors read as one sentence chosen by ErrorReason, with the
+// Errors read as one sentence chosen by ErrorReason, with the
 // messages the real server sends.
 func TestErrors_byReason(t *testing.T) {
 	t.Parallel()
@@ -255,7 +255,7 @@ func TestErrors_byReason(t *testing.T) {
 	}
 }
 
-// REQ-13: through the real dialer, a missing socket is an operation
+// Through the real dialer, a missing socket is an operation
 // error (exit 1) that says the daemon is not reachable.
 func TestRun_noDaemon(t *testing.T) {
 	t.Parallel()

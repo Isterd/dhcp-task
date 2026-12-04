@@ -6,7 +6,7 @@
 
 Оператор СХД управляет списком DNS-серверов (строки `nameserver` в `/etc/resolv.conf`) через CLI `dnsctl`. CLI ходит по gRPC в демон `dnsmgrd` на том же контроллере. Операции: посмотреть, добавить, удалить.
 
-Исходные ограничения (исходное ТЗ — `docs/prompts/PROMPT-stage1.md` §1):
+Исходные ограничения (из исходного ТЗ):
 - настройки переживают отказ системного диска; есть резервный диск, смонтированный в известный каталог;
 - на контроллере может работать DHCP-клиент, который в любой момент перезаписывает `resolv.conf`. Присылает ли DHCP-сервер DNS, мы не знаем и не контролируем;
 - если файл изменён не нами, GET не показывает устаревшие данные.
@@ -85,7 +85,7 @@
   - перед каждым reapply статус перепроверяется под мьютексом: симлинк, появившийся во время ожидания backoff, не перезаписывается;
   - пока `generation = 0` (desired не задан), `enforce` ничего не применяет;
   - на старте при `generation > 0` и дрейфе desired применяется один раз при любой политике (Q7); при `report` дальше файл не трогается.
-- Проверка: `cmd/dnsmgrd/internal/app` `TestApp_startWithDrift`; `internal/reconciler` `TestReconciler_report`, `TestReconciler_enforce` (по режимам), `TestReconciler_enforceBackoff` (+ `identical_content`), `TestReconciler_symlinkDuringBackoff`, `TestReconciler_generationZero` (synctest).
+- Проверка: `cmd/dnsmgrd/internal/app` `TestApp_startWithDrift`; `internal/reconciler` `TestReconciler_report`, `TestReconciler_enforce/{drifted,deleted}`, `TestReconciler_enforceModes` (по режимам DHCP), `TestReconciler_enforceBackoff/rewritten`; `internal/dns` `TestService_Observe/identical_content_after_reapply`, `TestReconciler_symlinkDuringBackoff`, `TestReconciler_generationZero` (synctest).
 
 ### REQ-5. Отказ системного диска
 Состояние хранится в двух копиях: primary и backup. Клиент получает OK только после записи обеих. На старте читаются обе, выбирается валидная копия с наибольшим `generation`, вторая восстанавливается из неё; невалидная копия сохраняется как `state.json.corrupt-<unix-ts>`. Формат и протокол — скилл `fs-durability` §3–§5.
@@ -371,17 +371,17 @@ log:
 
 | Сценарий | Ожидаемое поведение | REQ | Тест |
 |---|---|---|---|
-| DHCP: `rename` | одно внешнее изменение; `DRIFTED`, если серверы другие; `enforce` возвращает | 3, 4 | `TestWatcher_modes/rename`, `TestReconciler_enforce/rename` |
-| DHCP: `inplace` | то же; нет ложного «пустого» состояния | 3, 4 | `TestWatcher_modes/inplace`, `TestReconciler_enforce/inplace` |
+| DHCP: `rename` | одно внешнее изменение; `DRIFTED`, если серверы другие; `enforce` возвращает | 3, 4 | `TestWatcher_modes/rename`, `TestReconciler_enforceModes/rename` |
+| DHCP: `inplace` | то же; нет ложного «пустого» состояния | 3, 4 | `TestWatcher_modes/inplace`, `TestReconciler_enforceModes/inplace` |
 | DHCP: `inplace` partial | ровно одно изменение после settle | 3 | `TestWatcher_partialWrite` |
 | `ListServers` во время partial | статус честный, лишнего изменения нет | 2, 3 | `TestService_listDuringPartialWrite` |
-| DHCP: `delete-create` | пока файла нет — `UNKNOWN`, GET не падает, удаление зафиксировано; после — как `rename`; `enforce` пересоздаёт | 2, 3, 4 | `TestWatcher_modes/delete_create`, `TestReconciler_enforce/delete_create` |
+| DHCP: `delete-create` | пока файла нет — `UNKNOWN`, GET не падает, удаление зафиксировано; после — как `rename`; `enforce` пересоздаёт | 2, 3, 4 | `TestWatcher_modes/delete_create`, `TestReconciler_enforceModes/delete_create` |
 | DHCP: `no-dns` | изменение зафиксировано, статус `IN_SYNC` | 3 | `TestService_Observe/no_dns` |
-| DHCP: `wipe-dns` | `DRIFTED`, applied пуст; `enforce` возвращает | 2, 3, 4 | `TestWatcher_modes/wipe_dns`, `TestReconciler_enforce/wipe_dns` |
+| DHCP: `wipe-dns` | `DRIFTED`, applied пуст; `enforce` возвращает | 2, 3, 4 | `TestWatcher_modes/wipe_dns`, `TestReconciler_enforceModes/wipe_dns` |
 | DHCP: `symlink` | `UNMANAGED`, запись отклоняется, `enforce` не трогает | 9 | `TestReconciler_symlink`, `TestService_unmanaged` |
 | симлинк появился во время ожидания backoff | reapply не пишет | 4, 9 | `TestReconciler_symlinkDuringBackoff` |
 | DHCP: `flap` + `enforce` | backoff растёт, `Warn` со счётчиком | 4 | `TestReconciler_enforceBackoff` |
-| `flap` одинаковым содержимым | каждое повторение фиксируется, backoff растёт | 3, 4 | `TestReconciler_enforceBackoff/identical_content` |
+| `flap` одинаковым содержимым | каждое повторение фиксируется, backoff растёт | 3, 4 | `TestService_Observe/identical_content_after_reapply`, `TestReconciler_enforceBackoff/rewritten` |
 | внешняя запись сразу после нашей (окно debounce) | фиксируется как внешняя | 3 | `TestService_Observe/external_after_own` |
 | внешняя запись перед нашей (окно debounce) | фиксируется до перезаписи | 3 | `TestService_Add_externalChangeBeforeWrite` |
 | своя запись | не фиксируется как внешняя | 3 | `TestService_Observe/own_write` |
@@ -469,7 +469,7 @@ log:
 | T-8 | `reconciler`: цикл `Observe`, политика, backoff, повтор apply, проверка/выравнивание backup, write health | 3, 4, 6, 9 | `feat(reconciler): add drift detection and policies` |
 | — | `/verify` | | |
 | T-9 | `internal/dns`: модель, валидация, `Service` (List/Add/Remove/Observe/Reapply/Bootstrap), защёлка `corrupted` | 1, 2, 3, 6, 8, 9, 11 | `feat(service): add dns server use cases` |
-| T-10 | `handlers/grpc`: хендлеры, `TestErrorMapping` (код + `ErrorInfo.Reason` + `metadata.generation` для каждой строки), health, интерсепторы, reflection; строка `InvalidServerError` в `go-code-style` §2 | 1, 2, 6, 8, 12 | `feat(grpc): add read and write handlers` |
+| T-10 | `handlers/grpc`: хендлеры, `TestErrorMapping` (сейчас `errmap` `TestToStatus_reasons`; код + `ErrorInfo.Reason` + `metadata.generation` для каждой строки), health, интерсепторы, reflection; строка `InvalidServerError` в `go-code-style` §2 | 1, 2, 6, 8, 12 | `feat(grpc): add read and write handlers` |
 | T-11 | загрузка конфига, дефолты, `configs/config.yaml`, `configs/local.yaml` | 12 | `feat(config): load and validate yaml config` |
 | T-12 | `cmd/dnsmgrd`: `app.go`, `flock`, слушатели, сигналы, `systemd/dnsmgrd.service` | 10, 11, 12 | `feat(server): wire dnsmgrd lifecycle and systemd unit` |
 | T-13 | `make run-local`: сборка, `configs/local.yaml`, каталоги `./.local/`, сокет `./.local/run/grpc.sock` | 12 | `build(build): run dnsmgrd locally` |

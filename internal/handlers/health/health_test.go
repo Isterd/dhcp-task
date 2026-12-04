@@ -10,7 +10,7 @@ import (
 	"github.com/yadro/dnsmgr/internal/handlers/health"
 )
 
-// REQ-6, REQ-12: read and write health are separate.
+// Read and write health are separate.
 func TestHealth_write(t *testing.T) {
 	t.Parallel()
 

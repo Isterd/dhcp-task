@@ -106,8 +106,8 @@ func stack(t *testing.T, policy reconciler.Policy) (*dns.Service, string) {
 	return svc, path
 }
 
-// REQ-4: under enforce every DHCP write style is undone; REQ-3: under
-// report it is only recorded.
+// Under enforce every DHCP write style is undone; under report it is only
+// recorded.
 func TestReconciler_enforceModes(t *testing.T) {
 	t.Parallel()
 

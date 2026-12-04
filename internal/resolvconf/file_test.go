@@ -64,7 +64,7 @@ func describe(f *resolvconf.File) []byte {
 	return b.Bytes()
 }
 
-// REQ-7, REQ-2: parsing is lossless and finds exactly the nameservers
+// Parsing is lossless and finds exactly the nameservers
 // glibc would use; malformed values are reported, not fatal.
 func TestParse_golden(t *testing.T) {
 	t.Parallel()
@@ -84,7 +84,7 @@ func TestParse_golden(t *testing.T) {
 	}
 }
 
-// REQ-7: only the nameserver block changes; every other byte is kept.
+// Only the nameserver block changes; every other byte is kept.
 func TestWithNameservers_golden(t *testing.T) {
 	t.Parallel()
 
@@ -104,7 +104,7 @@ func TestWithNameservers_golden(t *testing.T) {
 	}
 }
 
-// REQ-7: WithNameservers does not modify the receiver.
+// WithNameservers does not modify the receiver.
 func TestWithNameservers_immutable(t *testing.T) {
 	t.Parallel()
 
@@ -117,7 +117,7 @@ func TestWithNameservers_immutable(t *testing.T) {
 	assert.Equal(t, src, f.Render())
 }
 
-// REQ-7: an empty list removes every nameserver line.
+// An empty list removes every nameserver line.
 func TestWithNameservers_empty(t *testing.T) {
 	t.Parallel()
 
@@ -156,7 +156,7 @@ func nonNameserver(t *testing.T, b []byte) []string {
 	return out
 }
 
-// REQ-7: go-testing §8 invariants: no panic, lossless round trip, and
+// go-testing §8 invariants: no panic, lossless round trip, and
 // applying servers yields exactly those servers with every other line kept
 // in order.
 func FuzzParse(f *testing.F) {

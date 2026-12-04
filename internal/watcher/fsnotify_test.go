@@ -46,7 +46,7 @@ func startReal(t *testing.T, path string) *watcher.Watcher {
 	return w
 }
 
-// REQ-3: every DHCP write style from the dhcp-simulator skill reaches the
+// Every DHCP write style from the dhcp-simulator skill reaches the
 // watcher through the real kernel.
 func TestWatcher_modes(t *testing.T) {
 	t.Parallel()
@@ -110,7 +110,7 @@ func TestWatcher_modes(t *testing.T) {
 	}
 }
 
-// REQ-3: the helper's content transformations do what the skill says.
+// The helper's content transformations do what the skill says.
 func TestWatchertest_content(t *testing.T) {
 	t.Parallel()
 	old := watchertest.Content(t, "10.0.0.1", "10.0.0.2")

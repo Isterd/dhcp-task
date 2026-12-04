@@ -16,7 +16,8 @@ func (e *InvalidServerError) Error() string {
 	return fmt.Sprintf("server %d %q: %s", e.Index, e.Value, e.Reason)
 }
 
-// ParseServer normalizes an address and applies the rules of REQ-8.
+// ParseServer also rejects addresses that parse but never work as a
+// resolver: unspecified, multicast and IPv4-mapped.
 func ParseServer(raw string) (netip.Addr, string, bool) {
 	a, err := netip.ParseAddr(raw)
 	switch {

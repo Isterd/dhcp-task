@@ -18,7 +18,7 @@ Range: `$ARGUMENTS`.
 3. **Code review.** Delegate to the `reviewer` subagent. Give it:
    - the exact range;
    - the spec path;
-   - the REQ IDs the work claims to implement (from the `Refs:` trailers).
+   - the REQ IDs the work claims to implement (from the `Refs:` trailers); coverage is checked against the test names in the spec, not against comments.
 4. **Failure QA.** If the range touches `internal/storage`, `internal/fsutil`, `internal/watcher`, `internal/reconciler` or `internal/resolvconf`, also delegate to the `failure-qa` subagent with the same inputs.
 5. **Report** to the user:
    - green/red status of steps 1–2;

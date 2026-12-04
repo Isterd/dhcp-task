@@ -172,7 +172,6 @@ func gen(n uint64, servers ...string) dns.State {
 	return dns.State{Generation: n, Servers: addrs(servers...)}
 }
 
-// REQ-8.
 func TestParseServer(t *testing.T) {
 	t.Parallel()
 
@@ -194,7 +193,7 @@ func TestParseServer(t *testing.T) {
 	}
 }
 
-// REQ-2: every row of the read-flow status table, in precedence order.
+// Every row of the read-flow status table, in precedence order.
 func TestService_List(t *testing.T) {
 	t.Parallel()
 
@@ -290,7 +289,7 @@ func TestService_List(t *testing.T) {
 	}
 }
 
-// REQ-1, REQ-7: add appends in request order, generation +1 once, the file
+// Add appends in request order, generation +1 once, the file
 // gets the servers and keeps everything else.
 func TestService_Add(t *testing.T) {
 	t.Parallel()
@@ -310,7 +309,7 @@ func TestService_Add(t *testing.T) {
 	)
 }
 
-// REQ-1, REQ-8: rejected requests change nothing.
+// Rejected requests change nothing.
 func TestService_Add_limits(t *testing.T) {
 	t.Parallel()
 
@@ -349,7 +348,6 @@ func TestService_Add_limits(t *testing.T) {
 	})
 }
 
-// REQ-1.
 func TestService_Remove(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
@@ -374,7 +372,7 @@ func TestService_Remove(t *testing.T) {
 	assert.Empty(t, e.read(t))
 }
 
-// REQ-1: checks, then read, persist, read again, apply, read for the reply.
+// Checks, then read, persist, read again, apply, read for the reply.
 func TestService_Add_writeOrder(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
@@ -385,7 +383,7 @@ func TestService_Add_writeOrder(t *testing.T) {
 	assert.Equal(t, []string{opRead, "save", opRead, "apply", opRead}, e.calls.get())
 }
 
-// REQ-1: a failed persist changes neither memory nor the file.
+// A failed persist changes neither memory nor the file.
 func TestService_Add_persistFails(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "nameserver 10.0.0.1\n")
@@ -405,7 +403,7 @@ func TestService_Add_persistFails(t *testing.T) {
 	assert.NotContains(t, e.calls.get(), "apply")
 }
 
-// REQ-6: an unavailable backup rejects the write; a compensated one leaves
+// An unavailable backup rejects the write; a compensated one leaves
 // the state the store reports (old servers, generation +2).
 func TestService_Add_backupUnavailable(t *testing.T) {
 	t.Parallel()
@@ -443,7 +441,7 @@ func TestService_Add_backupUnavailable(t *testing.T) {
 	})
 }
 
-// REQ-6: after STATE_CORRUPTED every write is refused until restart.
+// After STATE_CORRUPTED every write is refused until restart.
 func TestService_Add_afterStateCorrupted(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
@@ -465,7 +463,7 @@ func TestService_Add_afterStateCorrupted(t *testing.T) {
 	assert.Equal(t, uint64(1), s.List(t.Context()).Desired.Generation)
 }
 
-// REQ-9: a symlinked resolv.conf is reported, and writes are refused before
+// A symlinked resolv.conf is reported, and writes are refused before
 // desired changes.
 func TestService_unmanaged(t *testing.T) {
 	t.Parallel()
@@ -483,7 +481,7 @@ func TestService_unmanaged(t *testing.T) {
 	assert.Equal(t, addrs("127.0.0.53"), o.Applied, "applied is read through the link")
 }
 
-// REQ-9: a symlink that appears between persist and apply is not written
+// A symlink that appears between persist and apply is not written
 // through: APPLY_FAILED, desired committed, the link's target untouched.
 func TestService_Add_symlinkRace(t *testing.T) {
 	t.Parallel()
@@ -509,7 +507,7 @@ func TestService_Add_symlinkRace(t *testing.T) {
 	assert.Equal(t, uint64(2), s.List(t.Context()).Desired.Generation)
 }
 
-// REQ-2, REQ-6: a failed apply keeps desired committed, shows in the
+// A failed apply keeps desired committed, shows in the
 // status and is cleared by the next successful Reapply.
 func TestService_Add_applyFails(t *testing.T) {
 	t.Parallel()
@@ -535,7 +533,7 @@ func TestService_Add_applyFails(t *testing.T) {
 	assert.False(t, o.ApplyPending)
 }
 
-// REQ-3: an external change still inside the debounce window is recorded
+// An external change still inside the debounce window is recorded
 // before our write replaces it.
 func TestService_Add_externalChangeBeforeWrite(t *testing.T) {
 	t.Parallel()
@@ -551,7 +549,7 @@ func TestService_Add_externalChangeBeforeWrite(t *testing.T) {
 	assert.False(t, s.List(t.Context()).LastExternalChangeAt.IsZero())
 }
 
-// REQ-12: a client leaving mid-write does not stop the protocol.
+// A client leaving mid-write does not stop the protocol.
 func TestService_Add_ctxCancelledMidWrite(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
@@ -568,7 +566,7 @@ func TestService_Add_ctxCancelledMidWrite(t *testing.T) {
 	assert.Equal(t, "nameserver 10.0.0.1\n", e.read(t))
 }
 
-// REQ-1: concurrent writes are serialized and both land.
+// Concurrent writes are serialized and both land.
 func TestService_concurrentWrites(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
@@ -590,7 +588,7 @@ func TestService_concurrentWrites(t *testing.T) {
 	assert.Equal(t, dns.StatusInSync, o.Status)
 }
 
-// REQ-3: fingerprints. Our own writes are not external; every new external
+// Fingerprints. Our own writes are not external; every new external
 // content is recorded once, including DHCP rewriting the same old content
 // after our reapply, deletion, and a no-DNS lease that keeps IN_SYNC.
 func TestService_Observe(t *testing.T) {
@@ -674,7 +672,7 @@ func TestService_Observe(t *testing.T) {
 	}
 }
 
-// REQ-3: ListServers during a partial in-place write records nothing; the
+// ListServers during a partial in-place write records nothing; the
 // write that settles is recorded once.
 func TestService_listDuringPartialWrite(t *testing.T) {
 	t.Parallel()
@@ -717,7 +715,7 @@ func TestService_listDuringPartialWrite(t *testing.T) {
 	assert.False(t, o.ExternalChange)
 }
 
-// REQ-4: Reapply writes only when the file still needs it.
+// Reapply writes only when the file still needs it.
 func TestService_Reapply(t *testing.T) {
 	t.Parallel()
 
@@ -764,7 +762,7 @@ func TestService_Reapply(t *testing.T) {
 	}
 }
 
-// REQ-6: CheckWrites accepts writes with an optional backup missing, not
+// CheckWrites accepts writes with an optional backup missing, not
 // with a required one.
 func TestService_CheckWrites(t *testing.T) {
 	t.Parallel()
@@ -784,7 +782,6 @@ func TestService_CheckWrites(t *testing.T) {
 	require.ErrorIs(t, s.CheckWrites(t.Context()), dns.ErrStateCorrupted, "latched")
 }
 
-// REQ-11.
 func TestService_Bootstrap(t *testing.T) {
 	t.Parallel()
 
@@ -838,7 +835,7 @@ func TestService_Bootstrap(t *testing.T) {
 	}
 }
 
-// REQ-1: the write is refused while the client is still there to see it;
+// The write is refused while the client is still there to see it;
 // only from persist on does it run to the end.
 func TestService_Add_cancelledBeforePersist(t *testing.T) {
 	t.Parallel()
@@ -852,7 +849,7 @@ func TestService_Add_cancelledBeforePersist(t *testing.T) {
 	assert.NotContains(t, e.calls.get(), "save")
 }
 
-// REQ-8: an empty request is invalid in the domain too.
+// An empty request is invalid in the domain too.
 func TestService_Add_empty(t *testing.T) {
 	t.Parallel()
 	_, err := newEnv(t, "").service(dns.State{}).Add(t.Context(), nil)
@@ -860,7 +857,7 @@ func TestService_Add_empty(t *testing.T) {
 	require.ErrorIs(t, err, dns.ErrNoServers)
 }
 
-// REQ-6: a file unreadable after persist is not rendered over:
+// A file unreadable after persist is not rendered over:
 // APPLY_FAILED with the committed generation, the file untouched.
 func TestService_Add_readFailsBeforeApply(t *testing.T) {
 	t.Parallel()
@@ -878,7 +875,7 @@ func TestService_Add_readFailsBeforeApply(t *testing.T) {
 	assert.True(t, s.List(t.Context()).ApplyPending)
 }
 
-// REQ-3: an external write landing during persist is recorded at the
+// An external write landing during persist is recorded at the
 // re-read and rendered over, keeping its other lines.
 func TestService_Add_externalDuringPersist(t *testing.T) {
 	t.Parallel()
@@ -903,7 +900,7 @@ func TestService_Add_externalDuringPersist(t *testing.T) {
 	assert.False(t, o.ExternalChange)
 }
 
-// REQ-9: a symlink whose target cannot be read is still someone else's
+// A symlink whose target cannot be read is still someone else's
 // file: UNMANAGED, and writes are refused before desired changes.
 func TestService_unmanagedUnreadableTarget(t *testing.T) {
 	t.Parallel()
@@ -921,7 +918,7 @@ func TestService_unmanagedUnreadableTarget(t *testing.T) {
 	assert.Equal(t, dns.StatusUnmanaged, o.Status)
 }
 
-// REQ-11, Q7: imported content counts as our own, so the startup
+// Imported content counts as our own, so the startup
 // apply-once leaves a drifted import alone; a rolled-back import too.
 func TestService_Bootstrap_ownContent(t *testing.T) {
 	t.Parallel()
@@ -1007,7 +1004,7 @@ func TestService_Bootstrap_ownContent(t *testing.T) {
 	})
 }
 
-// REQ-1, REQ-11: an explicit remove of every server whose apply failed is
+// An explicit remove of every server whose apply failed is
 // still finished by the retry; only an automatic wipe is refused.
 func TestService_Reapply_removeAllPending(t *testing.T) {
 	t.Parallel()

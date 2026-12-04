@@ -26,7 +26,7 @@ func sampleState() dns.State {
 	}
 }
 
-// REQ-5: encode and decode round-trip, IPv6 zones included.
+// Encode and decode round-trip, IPv6 zones included.
 func TestDocument_roundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -41,7 +41,7 @@ func TestDocument_roundTrip(t *testing.T) {
 	assert.Contains(t, string(data), `"checksum": "sha256:`)
 }
 
-// REQ-5: every kind of damaged document is rejected with a reason.
+// Every kind of damaged document is rejected with a reason.
 func TestDocument_decodeRejects(t *testing.T) {
 	t.Parallel()
 
@@ -94,7 +94,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 	}
 }
 
-// REQ-5: a document whose server list was tampered with consistently (valid
+// A document whose server list was tampered with consistently (valid
 // checksum) but holds a non-address is still rejected.
 func TestDocument_invalidServer(t *testing.T) {
 	t.Parallel()
@@ -111,7 +111,7 @@ func TestDocument_invalidServer(t *testing.T) {
 	require.ErrorIs(t, err, errInvalidServer)
 }
 
-// REQ-5: decode never panics and accepts only what it can re-encode.
+// Decode never panics and accepts only what it can re-encode.
 func FuzzDecode(f *testing.F) {
 	valid, err := encode(sampleState())
 	require.NoError(f, err)

@@ -173,7 +173,8 @@ func (f *File) read(ctx context.Context) (dns.FileSnapshot, error) {
 			return snap, fmt.Errorf("read link %s: %w", f.path, err)
 		}
 
-		flags = syscall.O_NONBLOCK // applied is read through the link (REQ-9)
+		// We never write through the link, but applied is still reported.
+		flags = syscall.O_NONBLOCK
 	}
 
 	r, err := f.fsys.OpenRead(f.path, flags)

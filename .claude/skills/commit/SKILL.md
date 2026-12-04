@@ -98,7 +98,7 @@ Required. Exactly one, from this list:
 | `ci` | `.github/` |
 | `lint` | `.golangci.yml`, lint fixes across packages |
 | `deps` | dependency bumps |
-| `ai` | `CLAUDE.md`, `.claude/`, `docs/ai-process.md`, `docs/prompts/` |
+| `ai` | `CLAUDE.md`, `.claude/`, `docs/ai-process.md` |
 | `spec` | `docs/specs/` |
 | `docs` | other documentation |
 | `repo` | repository-wide housekeeping |

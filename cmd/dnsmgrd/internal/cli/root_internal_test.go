@@ -25,7 +25,7 @@ func execute(t *testing.T, args ...string) error {
 	return nil
 }
 
-// REQ-12: a bad config is a startup error with exit code 1; bad flags
+// A bad config is a startup error with exit code 1; bad flags
 // and arguments are 2.
 func TestRootCmd_exitCodes(t *testing.T) {
 	t.Parallel()
@@ -43,7 +43,7 @@ func TestRootCmd_exitCodes(t *testing.T) {
 	assert.Equal(t, ExitUsage, ExitCode(err))
 }
 
-// REQ-12: once the config is loaded, a startup error goes to the configured
+// Once the config is loaded, a startup error goes to the configured
 // logger and is not printed a second time.
 func TestRootCmd_startErrorLogged(t *testing.T) {
 	t.Parallel()

@@ -45,7 +45,7 @@ func assertNoTemp(t *testing.T, dir string) {
 	}
 }
 
-// REQ-5: a new target is created with the requested mode and content.
+// A new target is created with the requested mode and content.
 func TestWriter_Replace_newFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -60,7 +60,7 @@ func TestWriter_Replace_newFile(t *testing.T) {
 	assertNoTemp(t, dir)
 }
 
-// REQ-7: replacing keeps the mode of the existing file and changes the inode.
+// Replacing keeps the mode of the existing file and changes the inode.
 func TestWriter_Replace_preservesMode(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -78,7 +78,7 @@ func TestWriter_Replace_preservesMode(t *testing.T) {
 	assert.False(t, os.SameFile(before, after), "rename must replace the inode")
 }
 
-// REQ-5: a failure at any step before the rename leaves the old content and
+// A failure at any step before the rename leaves the old content and
 // no temp file; the error names the step.
 func TestWriter_Replace_failureBeforeRename(t *testing.T) {
 	t.Parallel()
@@ -121,7 +121,7 @@ func TestWriter_Replace_failureBeforeRename(t *testing.T) {
 	}
 }
 
-// REQ-5: a failed directory fsync is reported even though the rename is done.
+// A failed directory fsync is reported even though the rename is done.
 func TestWriter_Replace_syncDirFails(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -149,7 +149,7 @@ func TestWriter_Replace_syncDirFails(t *testing.T) {
 	)
 }
 
-// REQ-10: EBUSY/EXDEV from rename stay matchable, so the caller can fall
+// EBUSY/EXDEV from rename stay matchable, so the caller can fall
 // back to an in-place write.
 func TestWriter_Replace_renameErrno(t *testing.T) {
 	t.Parallel()
@@ -172,7 +172,7 @@ func TestWriter_Replace_renameErrno(t *testing.T) {
 	}
 }
 
-// REQ-10: an in-place write keeps the inode and the mode.
+// An in-place write keeps the inode and the mode.
 func TestWriter_WriteInPlace(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -190,7 +190,7 @@ func TestWriter_WriteInPlace(t *testing.T) {
 	assert.Equal(t, fs.FileMode(0o640), after.Mode().Perm())
 }
 
-// REQ-7, REQ-10: a missing target is created with exactly perm, whatever
+// A missing target is created with exactly perm, whatever
 // the umask, and its directory entry is fsynced.
 func TestWriter_WriteInPlace_newFile(t *testing.T) {
 	t.Parallel()
@@ -206,7 +206,7 @@ func TestWriter_WriteInPlace_newFile(t *testing.T) {
 	assert.Equal(t, 1, fsys.Calls(atomicwritetest.OpSyncDir))
 }
 
-// REQ-10: an existing target is not re-chmodded and needs no dir fsync.
+// An existing target is not re-chmodded and needs no dir fsync.
 func TestWriter_WriteInPlace_existingNoDirSync(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
@@ -220,7 +220,7 @@ func TestWriter_WriteInPlace_existingNoDirSync(t *testing.T) {
 	assert.Equal(t, 0, fsys.Calls(atomicwritetest.OpSyncDir))
 }
 
-// REQ-10: a failed dir fsync after creating the file is reported as not durable.
+// A failed dir fsync after creating the file is reported as not durable.
 func TestWriter_WriteInPlace_newFileSyncDirFails(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
@@ -232,7 +232,7 @@ func TestWriter_WriteInPlace_newFileSyncDirFails(t *testing.T) {
 	assert.Equal(t, "x\n", readFile(t, path))
 }
 
-// REQ-9: Replace never turns another subsystem's symlink into our file.
+// Replace never turns another subsystem's symlink into our file.
 func TestWriter_Replace_symlinkTarget(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -252,7 +252,7 @@ func TestWriter_Replace_symlinkTarget(t *testing.T) {
 	assertNoTemp(t, dir)
 }
 
-// REQ-7: the owner of the existing file is copied to the new one.
+// The owner of the existing file is copied to the new one.
 func TestWriter_Replace_preservesOwner(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
@@ -270,7 +270,7 @@ func TestWriter_Replace_preservesOwner(t *testing.T) {
 	assert.Equal(t, []atomicwritetest.Owner{{UID: int(st.Uid), GID: int(st.Gid)}}, fsys.Chowns())
 }
 
-// REQ-7: without the right to chown (not root) the write still succeeds.
+// Without the right to chown (not root) the write still succeeds.
 func TestWriter_Replace_chownEPERM(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
@@ -283,7 +283,7 @@ func TestWriter_Replace_chownEPERM(t *testing.T) {
 	assert.Equal(t, "new\n", readFile(t, path))
 }
 
-// REQ-7: a new file gets no chown, only the requested mode.
+// A new file gets no chown, only the requested mode.
 func TestWriter_Replace_newFileNoChown(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")
@@ -294,7 +294,7 @@ func TestWriter_Replace_newFileNoChown(t *testing.T) {
 	assert.Empty(t, fsys.Chowns())
 }
 
-// REQ-9: the in-place write never writes through a symlink, whether it
+// The in-place write never writes through a symlink, whether it
 // exists up front or appears after the check (O_NOFOLLOW).
 func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	t.Parallel()
@@ -318,7 +318,7 @@ func TestWriter_WriteInPlace_noFollow(t *testing.T) {
 	assert.Equal(t, "owned by someone else\n", readFile(t, target))
 }
 
-// REQ-10: a FIFO swapped in after the Lstat check does not block the open
+// A FIFO swapped in after the Lstat check does not block the open
 // either (O_NONBLOCK): it fails, and nothing is written.
 func TestWriter_WriteInPlace_fifoRace(t *testing.T) {
 	t.Parallel()
@@ -336,7 +336,7 @@ func TestWriter_WriteInPlace_fifoRace(t *testing.T) {
 	require.ErrorIs(t, err, syscall.ENXIO, "no reader: the non-blocking open fails")
 }
 
-// REQ-10: a FIFO at the path is refused instead of blocking the open.
+// A FIFO at the path is refused instead of blocking the open.
 func TestWriter_WriteInPlace_fifo(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
@@ -347,7 +347,7 @@ func TestWriter_WriteInPlace_fifo(t *testing.T) {
 	require.ErrorIs(t, err, atomicwrite.ErrNotRegular)
 }
 
-// REQ-10: write and sync failures of the in-place path are reported.
+// Write and sync failures of the in-place path are reported.
 func TestWriter_WriteInPlace_failures(t *testing.T) {
 	t.Parallel()
 
@@ -368,7 +368,7 @@ func TestWriter_WriteInPlace_failures(t *testing.T) {
 	}
 }
 
-// REQ-5, REQ-10: temp files left by a crash are found and removed; other
+// Temp files left by a crash are found and removed; other
 // files are not touched.
 func TestWriter_RemoveStale(t *testing.T) {
 	t.Parallel()

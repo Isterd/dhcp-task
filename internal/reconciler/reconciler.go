@@ -160,7 +160,7 @@ type loop struct {
 	serving      *bool
 }
 
-// The first successful observation decides the startup apply-once (Q7).
+// The first successful observation decides the startup apply-once.
 func (l *loop) observe(ctx context.Context) {
 	obs, err := l.r.svc.Observe(ctx)
 	if err != nil {
@@ -172,7 +172,7 @@ func (l *loop) observe(ctx context.Context) {
 	if l.startPending {
 		l.startPending = false
 		// OwnContent: we wrote or imported this file, so its drift is no
-		// apply interrupted by a crash (REQ-11 bootstrap keeps the file).
+		// apply interrupted by a crash; a bootstrap import keeps the file.
 		if obs.Desired.Generation > 0 && drifted(obs) && !obs.OwnContent {
 			l.r.log.Warn(
 				"resolv.conf differs from desired at startup, applying once",

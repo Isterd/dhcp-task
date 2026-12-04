@@ -109,7 +109,7 @@ func fieldViolations(err error) []string {
 	return out
 }
 
-// REQ-8: protovalidate and domain rejections share InvalidArgument and a
+// protovalidate and domain rejections share InvalidArgument and a
 // field violation on servers[i].address.
 func TestValidation(t *testing.T) {
 	t.Parallel()
@@ -149,7 +149,6 @@ func TestValidation(t *testing.T) {
 	assert.Equal(t, []string{"servers[1].address"}, fieldViolations(err))
 }
 
-// REQ-12.
 func TestReflection_disabled(t *testing.T) {
 	t.Parallel()
 

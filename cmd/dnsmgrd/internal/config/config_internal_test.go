@@ -35,7 +35,7 @@ func golden(t *testing.T, path string, got []byte) {
 	assert.Equal(t, string(want), string(got), "golden %s (rerun with -update)", path)
 }
 
-// REQ-12: valid configs load with the documented defaults.
+// Valid configs load with the documented defaults.
 func TestLoadConfig_golden(t *testing.T) {
 	t.Parallel()
 
@@ -61,7 +61,7 @@ func TestLoadConfig_golden(t *testing.T) {
 	}
 }
 
-// REQ-12: a bad config refuses to start with an error naming the problem.
+// A bad config refuses to start with an error naming the problem.
 func TestLoadConfig_errors(t *testing.T) {
 	t.Parallel()
 
@@ -106,7 +106,7 @@ func TestLoadConfig_hostnameFails(t *testing.T) {
 	require.ErrorContains(t, err, "node_id")
 }
 
-// REQ-12: the shipped example configs stay loadable.
+// The shipped example configs stay loadable.
 func TestLoadConfig_examples(t *testing.T) {
 	t.Parallel()
 
@@ -130,7 +130,7 @@ func writeConfig(t *testing.T, content string) string {
 	return path
 }
 
-// REQ-12: a duration from the file replaces the default whole; a merge of
+// A duration from the file replaces the default whole; a merge of
 // proto messages would add it to the default's nanos (1s became 1.2s).
 func TestLoadConfig_durationReplacesDefault(t *testing.T) {
 	t.Parallel()
@@ -142,7 +142,7 @@ func TestLoadConfig_durationReplacesDefault(t *testing.T) {
 	assert.Equal(t, 30*time.Second, cfg.GetRescanInterval().AsDuration())
 }
 
-// REQ-12: a key without a value keeps the default, also for a section;
+// A key without a value keeps the default, also for a section;
 // a key set to zero or false overrides it.
 func TestLoadConfig_nullAndZero(t *testing.T) {
 	t.Parallel()
@@ -160,7 +160,7 @@ func TestLoadConfig_nullAndZero(t *testing.T) {
 	assert.True(t, cfg.GetBackup().GetRequireMountpoint())
 }
 
-// REQ-12: an empty string keeps the default, like a key without a value.
+// An empty string keeps the default, like a key without a value.
 func TestLoadConfig_emptyString(t *testing.T) {
 	t.Parallel()
 
@@ -180,7 +180,7 @@ func TestLoadConfig_emptyString(t *testing.T) {
 	assert.Equal(t, "text", cfg.GetLog().GetFormat())
 }
 
-// REQ-12: protojson's lowerCamelCase names are accepted next to the proto
+// protojson's lowerCamelCase names are accepted next to the proto
 // names; the same key spelled both ways is an error.
 func TestLoadConfig_camelCase(t *testing.T) {
 	t.Parallel()

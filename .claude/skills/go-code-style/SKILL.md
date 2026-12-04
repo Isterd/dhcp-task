@@ -146,7 +146,8 @@ The chain is `main` → `cli` → `config`, `app` → `grpc`. `main.go` only exe
 - No comment above `package` and no `doc.go`: packages are described by the layout in `CLAUDE.md` and §1.
 - Godoc that restates the signature is deleted: `// New returns ...`, `// Config of the service.`, `// Read implements X`. revive `exported` is disabled for that reason ("comments only where non-obvious").
 - Never restate what the code does, never comment every field or step.
-- Tests: the `// REQ-N: ...` line, nothing else unless the setup is truly non-obvious.
+- Tests: no `REQ-N` comments; the test and subtest names say what is checked. A comment only where the setup is truly non-obvious.
+- Code: no `REQ-N` either; say why the code is the way it is.
 - `TODO`/`FIXME` are linted by `godox`. Do not leave them in committed code. Write the limitation into the spec's "Ограничения" section instead.
 
 ## 7a. Density and layout

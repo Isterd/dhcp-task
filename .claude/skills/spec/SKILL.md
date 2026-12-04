@@ -14,7 +14,7 @@ Arguments: `$ARGUMENTS` (first word = slug, the rest = optional context).
 1. Find `docs/specs/*-<slug>/README.md`.
    - It exists → **update mode**: keep REQ numbers stable, append to the decisions log, never renumber.
    - It does not exist → **create mode**: the next free number `NNNN` (4 digits), directory `docs/specs/NNNN-<slug>/`.
-2. Read `CLAUDE.md`, the user's task description (the prompt that started this work, also kept in `docs/prompts/`), existing specs, and the skills relevant to the area (`resolv-conf`, `fs-durability`, ...).
+2. Read `CLAUDE.md`, the user's task description (the message that started this work), existing specs, and the skills relevant to the area (`resolv-conf`, `fs-durability`, ...).
 3. Write the spec using the template below.
    - Language: **Russian** for prose. **English** for identifiers, REQ/T IDs, code, paths, commands.
    - State assumptions explicitly. Do not silently assume.
@@ -48,7 +48,7 @@ Arguments: `$ARGUMENTS` (first word = slug, the rest = optional context).
 ### REQ-1. <Короткое название>
 Сервис ДОЛЖЕН ... (или: КОГДА <условие>, сервис ДОЛЖЕН ...)
 - Критерии приёмки: ...
-- Проверка: <тест(ы) или ручной сценарий>
+- Проверка: <имена тестов: `TestX_y/subtest`, или ручной сценарий>
 
 ## Решение
 Ключевые архитектурные решения, кратко и с обоснованием.
@@ -63,6 +63,8 @@ Arguments: `$ARGUMENTS` (first word = slug, the rest = optional context).
 
 ## Сценарии отказов
 | Сценарий | Ожидаемое поведение | REQ | Тест |
+
+В колонке «Тест» и в «Проверка» — имена тестов: это единственное место связи «требование → тест», в коде комментариев `REQ-N` нет.
 
 ## Альтернативы
 | Вариант | Почему отклонён |

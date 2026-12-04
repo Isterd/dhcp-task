@@ -211,7 +211,7 @@ func gaps(ts []time.Time) []time.Duration {
 	return out
 }
 
-// REQ-4: report never touches the file, however long the drift lasts.
+// Report never touches the file, however long the drift lasts.
 func TestReconciler_report(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestReconciler_report(t *testing.T) {
 	})
 }
 
-// REQ-4: enforce reapplies a drifted or deleted file after the first
+// Enforce reapplies a drifted or deleted file after the first
 // backoff delay (1 s).
 func TestReconciler_enforce(t *testing.T) {
 	t.Parallel()
@@ -263,7 +263,7 @@ func TestReconciler_enforce(t *testing.T) {
 	}
 }
 
-// REQ-4: a file rewritten again and again is reapplied with growing
+// A file rewritten again and again is reapplied with growing
 // delays (1, 2, 4, 8 s), a Warn with the counter from the second time on;
 // the delay holds at the 5-minute cap during a long fight and resets only
 // after 5 minutes without external changes or reapplies.
@@ -445,7 +445,7 @@ func TestReconciler_enforceBackoff(t *testing.T) {
 	})
 }
 
-// REQ-4, REQ-9: a symlink that appears while waiting for the backoff is
+// A symlink that appears while waiting for the backoff is
 // not written: Reapply re-checks under the lock, and nothing is scheduled
 // after it reports UNMANAGED.
 func TestReconciler_symlinkDuringBackoff(t *testing.T) {
@@ -471,7 +471,7 @@ func TestReconciler_symlinkDuringBackoff(t *testing.T) {
 	})
 }
 
-// REQ-4: while desired is not set, enforce applies nothing, not even to a
+// While desired is not set, enforce applies nothing, not even to a
 // missing file (it would wipe the DNS servers DHCP gave).
 func TestReconciler_generationZero(t *testing.T) {
 	t.Parallel()
@@ -488,7 +488,7 @@ func TestReconciler_generationZero(t *testing.T) {
 	})
 }
 
-// REQ-11: an empty desired (a rolled-back bootstrap import looks the same)
+// An empty desired (a rolled-back bootstrap import looks the same)
 // never wipes the servers DHCP put in the file, even under enforce.
 func TestReconciler_neverWipes(t *testing.T) {
 	t.Parallel()
@@ -505,7 +505,7 @@ func TestReconciler_neverWipes(t *testing.T) {
 	})
 }
 
-// REQ-9: a file owned by another subsystem is never reapplied, not under
+// A file owned by another subsystem is never reapplied, not under
 // enforce, not for a pending apply of ours, not at startup.
 func TestReconciler_symlink(t *testing.T) {
 	t.Parallel()
@@ -533,7 +533,7 @@ func TestReconciler_symlink(t *testing.T) {
 	}
 }
 
-// REQ-3: an Observe error is logged and the loop goes on.
+// An Observe error is logged and the loop goes on.
 func TestReconciler_observeError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -556,7 +556,7 @@ func TestReconciler_observeError(t *testing.T) {
 	})
 }
 
-// REQ-2, REQ-6: a failed apply of our own is retried under report too,
+// A failed apply of our own is retried under report too,
 // with backoff, until it succeeds.
 func TestReconciler_retryApply(t *testing.T) {
 	t.Parallel()
@@ -595,7 +595,7 @@ func TestReconciler_retryApply(t *testing.T) {
 	})
 }
 
-// REQ-4, Q7: at startup a committed desired state the file does not match
+// At startup a committed desired state the file does not match
 // is applied once, even under report; then report leaves the file alone.
 func TestReconciler_startWithDrift(t *testing.T) {
 	t.Parallel()
@@ -665,7 +665,7 @@ func (f *failFirstObserve) Observe(ctx context.Context) (dns.Observation, error)
 	return f.fakeService.Observe(ctx)
 }
 
-// REQ-4, Q7: a failed first observation does not lose the startup
+// A failed first observation does not lose the startup
 // apply-once: the first successful one decides it.
 func TestReconciler_startObserveFails(t *testing.T) {
 	t.Parallel()
@@ -687,7 +687,7 @@ func TestReconciler_startObserveFails(t *testing.T) {
 	})
 }
 
-// REQ-4, Q7: a startup apply that fails is retried with backoff under
+// A startup apply that fails is retried with backoff under
 // report too, until it succeeds.
 func TestReconciler_startApplyFails(t *testing.T) {
 	t.Parallel()
@@ -726,7 +726,7 @@ func TestReconciler_startApplyFails(t *testing.T) {
 	})
 }
 
-// REQ-6: write health follows CheckWrites, at startup and every interval.
+// Write health follows CheckWrites, at startup and every interval.
 func TestReconciler_writeHealth(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

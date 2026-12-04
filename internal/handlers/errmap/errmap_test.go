@@ -52,7 +52,7 @@ func fieldViolations(err error) []string {
 	return out
 }
 
-// REQ-1, REQ-6, REQ-9: every row of the spec's error table.
+// Every row of the spec's error table.
 func TestToStatus_reasons(t *testing.T) {
 	t.Parallel()
 
@@ -92,7 +92,7 @@ func TestToStatus_reasons(t *testing.T) {
 	}
 }
 
-// REQ-6, REQ-9: the shapes storage and the service really produce.
+// The shapes storage and the service really produce.
 func TestToStatus_composite(t *testing.T) {
 	t.Parallel()
 
@@ -161,7 +161,7 @@ func TestToStatus_canceled(t *testing.T) {
 	)
 }
 
-// REQ-8: domain rejections get the same field violations as protovalidate.
+// Domain rejections get the same field violations as protovalidate.
 func TestToStatus_invalidArgument(t *testing.T) {
 	t.Parallel()
 

@@ -219,7 +219,7 @@ func (s *Service) Remove(ctx context.Context, raw []string) (Observation, error)
 }
 
 // Bootstrap imports the file's nameservers as generation 1 without writing
-// the file (REQ-11). It does nothing once desired is set.
+// the file. It does nothing once desired is set.
 func (s *Service) Bootstrap(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -256,8 +256,8 @@ func (s *Service) Bootstrap(ctx context.Context) {
 			"generation", st.Generation,
 		)
 	}
-	// The file was imported, not written: accept it as our content, so the
-	// startup apply-once does not rewrite it (REQ-11).
+	// Bootstrap imports the file as is, so the first apply must not
+	// rewrite it: accept it as our content.
 	s.record(snap)
 	s.ourHash = snap.Fingerprint
 }

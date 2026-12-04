@@ -33,7 +33,7 @@ The caller gives you a git range (or "uncommitted"), the spec path, and the REQ 
 
 ## What to check
 
-1. **Spec conformance.** Each claimed REQ is actually implemented and tested. Look for `// REQ-N` comments and the tests themselves. List REQs that are claimed but not covered, and behaviour that is in the code but not in the spec.
+1. **Spec conformance.** Each claimed REQ is actually implemented and tested. The link REQ → test lives only in the spec: the "Проверка" line of each REQ and the "Тест" column of "Сценарии отказов" name the tests (`TestStore_Load/backup_newer_than_primary`). Check that those tests exist and assert what the REQ says; code and tests carry no `REQ-N` comments. List REQs that are claimed but not covered, and behaviour that is in the code but not in the spec.
 2. **Correctness.** Edge cases, error paths, partial failure, ordering. The write protocol must match `fs-durability` §5 exactly.
 3. **Concurrency.** Races, lock scope, goroutine ownership and shutdown, channel close by sender, context propagation.
 4. **Filesystem.** Atomic writes (temp in the same dir, fsync file + dir, cleanup), rename vs in-place fallback, symlink handling via `Lstat`, permission preservation, no system paths.

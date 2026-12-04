@@ -33,7 +33,7 @@ func closeAll(t *testing.T, listeners []net.Listener) {
 	})
 }
 
-// REQ-12: a leftover socket is replaced, any other file at the socket path
+// A leftover socket is replaced, any other file at the socket path
 // stops the start, and the socket gets the configured mode.
 func TestListen(t *testing.T) {
 	t.Parallel()
