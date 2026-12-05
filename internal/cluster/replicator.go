@@ -74,6 +74,9 @@ func (r *Replicator) pushOne(ctx context.Context, p Peer, st dns.State) {
 	cur := r.svc.Generation()
 
 	switch {
+	case errors.Is(err, dns.ErrNotPrimary):
+		// Two primaries: each writes its own history.
+		r.log.Error("peer is not a follower", logattr.Node, p.NodeID(), logattr.Generation, st.Generation)
 	case err != nil:
 		r.log.Warn(
 			"follower did not take the state",

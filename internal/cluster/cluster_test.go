@@ -665,3 +665,20 @@ func TestFollower_peerNotPrimary(t *testing.T) {
 		assert.Equal(t, []string{"peer is not a primary"}, l.at(slog.LevelError))
 	})
 }
+
+// A second primary refuses pushes: that is a split brain, not a follower
+// that is down.
+func TestReplicator_peerNotFollower(t *testing.T) {
+	t.Parallel()
+
+	svc := &fakeService{st: state(1)}
+	other := follower("ctrl-b", state(1))
+	other.pushErr = fmt.Errorf("push: %w", dns.ErrNotPrimary)
+	l := newLogs()
+
+	_, err := replicator(svc, l, other).Add(t.Context(), []string{srv1})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"peer is not a follower"}, l.at(slog.LevelError))
+	assert.Empty(t, l.at(slog.LevelWarn))
+}
