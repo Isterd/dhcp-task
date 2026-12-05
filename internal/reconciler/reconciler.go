@@ -56,6 +56,7 @@ type Reconciler struct {
 	svc     Service
 	health  Health
 	signals <-chan struct{}
+	recheck chan struct{}
 	now     func() time.Time
 	log     *slog.Logger
 }
@@ -79,9 +80,19 @@ func New(
 		svc:     svc,
 		health:  health,
 		signals: signals,
+		recheck: make(chan struct{}, 1),
 		now:     now,
 		log:     log,
 	}, nil
+}
+
+// CheckWritesNow asks Run for a write check without waiting for the next
+// interval, e.g. when a cluster primary opens writes.
+func (r *Reconciler) CheckWritesNow() {
+	select {
+	case r.recheck <- struct{}{}:
+	default:
+	}
 }
 
 // Run returns nil on cancellation.
@@ -115,6 +126,8 @@ func (r *Reconciler) Run(ctx context.Context) error {
 			l.pending = false
 			l.reapply(ctx)
 		case <-check.C:
+			l.checkWrites(ctx)
+		case <-r.recheck:
 			l.checkWrites(ctx)
 		}
 	}

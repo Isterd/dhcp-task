@@ -143,6 +143,7 @@ func (c *countWarn) count() int {
 }
 
 type harness struct {
+	rec     *reconciler.Reconciler
 	svc     *fakeService
 	health  *fakeHealth
 	log     *countWarn
@@ -183,6 +184,7 @@ func runService(
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
 
+	h.rec = r
 	h.cancel = cancel
 	h.wait = sync.OnceValue(func() error { return <-done })
 
@@ -750,6 +752,23 @@ func TestReconciler_writeHealth(t *testing.T) {
 
 		serving, _ = h.health.last()
 		assert.False(t, serving, "the latch takes writes out of service")
+	})
+}
+
+// A primary that opens writes after polling its followers is SERVING at
+// once, not at the next interval.
+func TestReconciler_checkWritesNow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		svc := &fakeService{observed: obs(dns.StatusInSync, 1), writesErr: dns.ErrPrimaryUnavailable}
+		h := run(t, reconciler.PolicyReport, svc)
+
+		svc.set(func(s *fakeService) { s.writesErr = nil })
+		h.rec.CheckWritesNow()
+		synctest.Wait()
+
+		serving, _ := h.health.last()
+		assert.True(t, serving)
 	})
 }
 
