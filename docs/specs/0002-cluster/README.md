@@ -1,6 +1,6 @@
 # 0002. Кластер из двух узлов
 
-Статус: согласовано (2026-12-05)
+Статус: реализовано (2026-12-05)
 
 ## Контекст
 
@@ -75,12 +75,12 @@
 ### REQ-2. Запись выполняет только главный
 КОГДА ведомый получает `AddServers` или `RemoveServers`, он ДОЛЖЕН переслать запрос главному с дедлайном клиента и вернуть клиенту ответ главного как есть (состояние главного или его gRPC-статус). КОГДА запрос не удалось отправить главному (соединение не установлено), ведомый ДОЛЖЕН вернуть `PRIMARY_UNAVAILABLE`. Если запрос отправлен, а ответа нет до дедлайна, ведомый ДОЛЖЕН вернуть `DEADLINE_EXCEEDED`: результат неизвестен, как у таймаута в 0001.
 - Критерии приёмки: ошибки главного (`ALREADY_EXISTS`, `TOO_MANY_SERVERS`, ...) доходят до клиента ведомого с тем же кодом и `reason`; при недоступном главном — `UNAVAILABLE` с `reason` `PRIMARY_UNAVAILABLE`, desired и `resolv.conf` ведомого не изменились. Своё состояние ведомый меняет только через push или догонялку.
-- Проверка: `TestForward_passesPrimaryError`, `TestForward_unreachable`, `TestForward_deadlineAfterSend`, `TestToStatus_passesStatus`; `TestCluster_addOnFollower`, `TestCluster_primaryDown`.
+- Проверка: `TestForward_passesPrimaryError`, `TestForward_success`, `TestForward_unreachable`, `TestForward_deadlineAfterSend`, `TestToStatus_passesStatus`, `TestToStatus_reasons/PRIMARY_UNAVAILABLE`; `TestCluster_addOnFollower`, `TestCluster_primaryDown`.
 
 ### REQ-3. Рассылка после записи
 Главный ДОЛЖЕН выполнять запись по протоколу 0001, а после того как она закоммичена, синхронно отправить снимок закоммиченного состояния каждому ведомому (`PushState`, параллельно, каждому с `push_timeout`) и только затем ответить клиенту. Ошибка отправки НЕ ДОЛЖНА проваливать запись: она логируется, а ведомый догоняет сам (REQ-5). Незакоммиченная запись не рассылается.
 - Критерии приёмки: после успешного `add` на главном ведомый имеет тот же desired и `generation`, его `resolv.conf` обновлён; при недоступном ведомом клиент главного получает OK, в логе главного `Warn` «follower did not take the state» с `node_id`. Рассылка выполняется и после `APPLY_FAILED` главного и не выполняется после `BACKUP_UNAVAILABLE`. Push не держит мьютекс записи.
-- Проверка: `TestReplicator_pushesCommitted`, `TestReplicator_pushBeforeReply`, `TestReplicator_peerDown`, `TestReplicator_afterApplyFailed`, `TestReplicator_notCommitted`; `TestCluster_addOnPrimary`.
+- Проверка: `TestReplicator_pushesCommitted`, `TestReplicator_pushBeforeReply`, `TestReplicator_peerDown`, `TestReplicator_afterApplyFailed`, `TestReplicator_notCommitted`, `TestReplicator_followerAhead/ahead_reported`, `TestReplicator_followerAhead/reordered_push_not_reported`; `TestCluster_addOnPrimary`.
 
 ### REQ-4. Ведомый принимает только более новое состояние
 Ведомый ДОЛЖЕН принять состояние (`PushState` или ответ `GetState`), только если его `generation` больше своего. Принятое состояние сохраняется в обе копии как есть: `generation`, `node_id` и `updated_at` берутся из присланного, без `+1`. Затем оно применяется к своему `resolv.conf` по 0001; если файл — симлинк, состояние всё равно сохраняется, а apply пропускается (статус `UNMANAGED`). Состояние с равным `generation` и другим содержимым НЕ ДОЛЖНО приниматься: это `Error` в логе. Если не удалось записать резервную копию, ведомый ДОЛЖЕН вернуть основную копию к прежнему документу байт в байт (тот же `generation`), а не делать компенсирующую запись с `+1`.
@@ -90,12 +90,12 @@
   - закоммичено, но apply упал или файл — симлинк → `accepted: true`, статус ведомого `DRIFTED` или `UNMANAGED`;
   - отказ backup → ошибка `BACKUP_UNAVAILABLE`, `generation` и обе копии ведомого прежние;
   - ведомый с защёлкой `STATE_CORRUPTED` → ошибка `STATE_CORRUPTED`.
-- Проверка: `TestService_Adopt/newer`, `TestService_Adopt/older`, `TestService_Adopt/same`, `TestService_Adopt/same_generation_conflict`, `TestService_Adopt/apply_failed`, `TestService_Adopt/unmanaged`, `TestService_Adopt/backup_unavailable`, `TestService_Adopt/corrupted`; `TestStore_Commit/backup_write_fails_restores_previous`, `TestStore_Commit/not_newer`; `TestClusterHandler_PushState/accepted`, `TestClusterHandler_PushState/not_newer`.
+- Проверка: `TestService_Adopt/newer`, `TestService_Adopt/older`, `TestService_Adopt/same`, `TestService_Adopt/same_generation_conflict`, `TestService_Adopt/apply_failed`, `TestService_Adopt/unmanaged_target`, `TestService_Adopt/unmanaged_missing_target`, `TestService_Adopt/backup_unavailable`, `TestService_Adopt/corrupted`, `TestService_Adopt/duplicate_server`, `TestService_Adopt/invalid_server`, `TestService_Adopt/too_many_servers`; `TestStore_Commit/writes_as_is`, `TestStore_Commit_primaryNotDurable`; `TestStore_Commit_backupWriteFailsRestoresPrevious`, `TestStore_Commit_restoreFails`, `TestStore_Commit/not_newer`; `TestClusterHandler_PushState/accepted`, `TestClusterHandler_PushState/not_newer`, `TestClusterHandler_PushState/apply_failed`, `TestClusterHandler_PushState/conflict`, `TestClusterHandler_PushState/backup_unavailable`.
 
 ### REQ-5. Догонялка ведомого
 Ведомый ДОЛЖЕН сразу после старта и затем каждые `sync_interval` (по умолчанию 10 с) запрашивать `GetState` у главного и принимать состояние по REQ-4. КОГДА у главного `generation` меньше своего, ведомый ДОЛЖЕН писать `Error` «primary is behind follower».
 - Критерии приёмки: ведомый, пропустивший push (был остановлен), догоняет главного не позже чем через `sync_interval` после старта; недоступный главный не мешает ведомому стартовать и обслуживать чтение.
-- Проверка: `TestFollower_catchUp/missed_push`, `TestFollower_catchUp/after_error`, `TestFollower_catchUp/primary_behind`, `TestFollower_catchUp/stops_on_cancel` (synctest); `TestCluster_followerCatchUp`.
+- Проверка: `TestFollower_catchUp/missed_push`, `TestFollower_catchUp/after_error`, `TestFollower_catchUp/primary_behind`, `TestFollower_catchUp/stops_on_cancel`, `TestFollower_catchUp/primary_down`, `TestFollower_peerNotPrimary` (synctest); `TestCluster_followerCatchUp`.
 
 ### REQ-6. Старт главного не затирает более новое состояние
 Перед тем как открыть запись, главный ДОЛЖЕН запросить `GetState` у всех ведомых и, если у кого-то `generation` больше своего, сначала принять наибольший (REQ-4). Пока опрос не закончен, записи отклоняются с `PRIMARY_UNAVAILABLE`, а write health главного — `NOT_SERVING`. Опрос заканчивается, когда:
@@ -104,7 +104,7 @@
 
 Если более новое состояние прислано, но `Adopt` не удался (например, у главного недоступен backup), запись НЕ ДОЛЖНА открываться по таймауту: главный повторяет `Adopt` раз в `sync_interval`.
 - Критерии приёмки: главный со старым состоянием (потерян системный диск, backup старый) после старта имеет состояние ведомого; с недоступным ведомым запись открывается через `startup_peer_timeout`; при неудачном `Adopt` запись остаётся закрытой; отмена ctx во время опроса не открывает запись.
-- Проверка: `TestStartup_adoptsNewest`, `TestStartup_adoptsNewest/primary_empty`, `TestStartup_timeout`, `TestStartup_adoptFails`, `TestStartup_gateClosed`, `TestStartup_canceled` (synctest); `TestCluster_primaryStartupAdopts`, `TestCluster_primaryStartupTimeout`.
+- Проверка: `TestStartup_adoptsNewest/old_backup`, `TestStartup_adoptsNewest/primary_empty`, `TestStartup_timeout`, `TestStartup_lateFollower`, `TestStartup_adoptFails`, `TestStartup_gateClosed`, `TestStartup_canceled`, `TestStartup_peerNotFollower` (synctest); `TestService_holdWrites`; `TestReconciler_checkWritesNow`; `TestCluster_primaryStartupAdopts`, `TestCluster_primaryStartupTimeout`.
 
 ### REQ-7. Дрейф у каждого узла свой
 Детект внешних изменений, `drift_policy` и reconciler (0001 REQ-3, REQ-4) ДОЛЖНЫ работать на каждом узле независимо, со своим `resolv.conf`. Дрейф на ведомом не меняет desired и не затрагивает главного.
@@ -114,12 +114,12 @@
 ### REQ-8. Чтение показывает все известные узлы
 `ListServers` ДОЛЖЕН возвращать локальное состояние в `state`, как в 0001, и в `nodes` — локальный узел и каждого пира из конфига (`GetState` с таймаутом `push_timeout`, параллельно). Недоступный пир — строка с `reachable: false`, `role` и `node_id` из конфига и пустым `state`, а не ошибка запроса. `GetState` сам пиров не опрашивает.
 - Критерии приёмки: при недоступном пире `list` отвечает OK не дольше `push_timeout` плюс локальное чтение; в `standalone` `nodes` пуст.
-- Проверка: `TestHandler_ListServers_nodes/all_reachable`, `TestHandler_ListServers_nodes/peer_down`, `TestHandler_ListServers_nodes/standalone_empty`; `TestCluster_followerDrift`, `TestCluster_primaryDown`.
+- Проверка: `TestHandler_ListServers_nodes/all_reachable`, `TestHandler_ListServers_nodes/peer_down`, `TestHandler_ListServers_nodes/peer_hangs`, `TestHandler_ListServers_nodes/role_from_answer`, `TestHandler_ListServers_nodes/standalone_empty`; `TestCluster_followerDrift`, `TestCluster_primaryDown`.
 
 ### REQ-9. Межузловой порт и неверные роли
 Межузловой сервис ДОЛЖЕН слушать отдельный TCP-адрес `cluster.listen`, а не клиентский unix-сокет. Узел ДОЛЖЕН отклонять с `NOT_PRIMARY` запросы, которые в его роли невозможны: `PushState` на узел не в роли ведомого; запись, пришедшую на межузловой порт ведомого (иначе при двух ведомых запись ходила бы по кругу).
 - Критерии приёмки: в `primary`/`follower` открыт TCP `cluster.listen`; `PushState` на главного → `FAILED_PRECONDITION`, `reason` `NOT_PRIMARY`, состояние не изменилось; оба узла `primary` → push отклоняется, `Error` в логе обоих; оба `follower` → пересланная запись получает `NOT_PRIMARY`.
-- Проверка: `TestClusterHandler_PushState/on_primary`, `TestForwardTarget_onFollower`; `TestCluster_bothPrimary`, `TestCluster_bothFollower`.
+- Проверка: `TestClusterHandler_PushState/on_primary`, `TestForwardTarget_onFollower`, `TestReplicator_peerNotFollower`, `TestClusterServices`; `TestCluster_bothPrimary`, `TestCluster_bothFollower`.
 
 ### REQ-10. Конфиг кластера проверяется на старте
 Конфиг ДОЛЖЕН отклоняться на старте (код 1, ошибка с именем поля), если:
@@ -129,11 +129,11 @@
 - у пира пустой `node_id` или `address` не `host:port`;
 - `node_id` пиров повторяются или совпадают со своим;
 - `sync_interval`, `push_timeout` или `startup_peer_timeout` не больше нуля.
-- Проверка: `TestLoadConfig_cluster/standalone_default`, `TestLoadConfig_cluster/standalone_with_peers`, `TestLoadConfig_cluster/standalone_with_listen`, `TestLoadConfig_cluster/no_listen`, `TestLoadConfig_cluster/follower_two_peers`, `TestLoadConfig_cluster/primary_no_peers`, `TestLoadConfig_cluster/bad_peer_address`, `TestLoadConfig_cluster/duplicate_peer`, `TestLoadConfig_cluster/peer_is_self`, `TestLoadConfig_cluster/zero_duration`, `TestLoadConfig_cluster/primary_ok`, `TestLoadConfig_cluster/follower_ok`.
+- Проверка: `TestLoadConfig_cluster/standalone_default`, `TestLoadConfig_cluster/standalone_with_peers`, `TestLoadConfig_cluster/standalone_with_listen`, `TestLoadConfig_cluster/no_listen`, `TestLoadConfig_cluster/follower_two_peers`, `TestLoadConfig_cluster/primary_no_peers`, `TestLoadConfig_cluster/bad_peer_address`, `TestLoadConfig_cluster/duplicate_peer`, `TestLoadConfig_cluster/peer_is_self`, `TestLoadConfig_cluster/zero_duration`, `TestLoadConfig_cluster/primary_ok`, `TestLoadConfig_cluster/follower_ok`, `TestLoadConfig_cluster/unknown_role`; `TestClusterRole`. Пустой `node_id` пира отклоняет protovalidate (`min_len: 1`).
 
 ### REQ-11. `dnsctl list` показывает узлы
 КОГДА `nodes` не пуст, `dnsctl list` ДОЛЖЕН выводить таблицу узлов (`node_id`, роль, reachable, generation, status), а под ней desired и applied локального узла, как сейчас. `-o json` отдаёт ответ целиком.
-- Проверка: golden-тесты `TestList_nodes/table`, `TestList_nodes/json`, `TestList_nodes/peer_unreachable` в `client/internal/cli`.
+- Проверка: golden-тесты `TestList_golden/cluster_table`, `TestList_golden/cluster_json`, `TestList_golden/cluster_peer_unreachable_table` в `client/internal/cli`; `TestErrors_byReason/primary_unavailable`, `TestErrors_byReason/not_primary`.
 
 ## Решение
 
@@ -257,7 +257,7 @@ func (s *Service) Adopt(ctx context.Context, st State) (Observation, error)
 
 На главном:
 1. Клиент или ведомый вызывает `AddServers` на главном.
-2. `dns.Service.Add` — протокол 0001. Если идёт стартовый опрос — `ErrPrimarySyncing` до любых проверок.
+2. `dns.Service.Add` — протокол 0001. Если идёт стартовый опрос — `ErrPrimaryUnavailable` («primary is syncing with followers») до любых проверок.
 3. Если закоммичено (`err == nil` или `errors.Is(err, dns.ErrApply)`), обёртка записи на главном берёт снимок закоммиченного состояния и вызывает `Replicator.Push` вне мьютекса сервиса. Ответ клиенту — после рассылки.
 4. Ведомый не ответил или ответил ошибкой → `Warn` «follower did not take the state» с `node_id`. Ответ `accepted: false` с `local_generation` больше **текущего** `generation` главного → `Error` «follower is ahead of primary». С отправленным `generation` не сравнивается: при двух записях подряд push может прийти позже следующего.
 
@@ -275,7 +275,7 @@ func (s *Service) Adopt(ctx context.Context, st State) (Observation, error)
 
 ### Write health
 
-- Главный: `SERVING` = backup доступен (как в 0001) **и** стартовый опрос закончен. Владелец один — reconciler, как сейчас: `dns.Service.CheckWrites` возвращает `ErrPrimarySyncing`, пока флаг стоит, поэтому периодическая проверка не откроет health раньше времени.
+- Главный: `SERVING` = backup доступен (как в 0001) **и** стартовый опрос закончен. Владелец один — reconciler, как сейчас: `dns.Service.CheckWrites` возвращает `ErrPrimaryUnavailable` («primary is syncing with followers»), пока флаг стоит, поэтому периодическая проверка не откроет health раньше времени.
 - Ведомый: состояние своего backup, как в 0001: без него ведомый не может принять состояние главного. Пересылка health не трогает: недоступность главного видна по ответу `PRIMARY_UNAVAILABLE` и по `nodes` в `list`.
 
 ### Поток чтения
@@ -286,7 +286,7 @@ func (s *Service) Adopt(ctx context.Context, st State) (Observation, error)
 
 | `ErrorReason` | Код gRPC | Когда |
 |---|---|---|
-| `PRIMARY_UNAVAILABLE` | `UNAVAILABLE` | ведомый не смог отправить запись главному; главный ещё не закончил стартовый опрос (`ErrPrimarySyncing`) |
+| `PRIMARY_UNAVAILABLE` | `UNAVAILABLE` | ведомый не смог отправить запись главному; главный ещё не закончил стартовый опрос (`ErrPrimaryUnavailable` («primary is syncing with followers»)) |
 | `NOT_PRIMARY` | `FAILED_PRECONDITION` | запрос невозможен в роли узла: `PushState` на узел не в роли ведомого; запись на межузловой порт ведомого |
 
 Маппинг — в `internal/handlers/errmap`, как остальные. Ошибка, которая уже несёт gRPC-статус (пересланный ответ главного), не перемаппится.
@@ -315,6 +315,7 @@ cluster:
 | `add` на ведомом | переслан главному, дальше как выше | 2, 3 | `TestCluster_addOnFollower` |
 | ошибка главного при пересылке (`ALREADY_EXISTS`) | клиент ведомого получает тот же код и `reason` | 2 | `TestForward_passesPrimaryError` |
 | главный остановлен, `add` на ведомом | `PRIMARY_UNAVAILABLE`; desired и файл ведомого не изменились | 2 | `TestCluster_primaryDown`, `TestForward_unreachable` |
+| связь с главным оборвалась посреди пересланной записи | `PRIMARY_UNAVAILABLE`: gRPC не отличает «не отправлено» от «оборвано после отправки», запись могла пройти; `dnsctl` просит проверить `list` | 2 | `TestForward_unreachable` |
 | пересылка отправлена, главный не ответил до дедлайна | `DEADLINE_EXCEEDED`: запись могла пройти; ведомый узнает о ней через push или догонялку | 2 | `TestForward_deadlineAfterSend` |
 | ведомый остановлен, на главном 2 записи, ведомый запущен | главный отвечает OK с `Warn`; ведомый догнал за ≤ `sync_interval` | 3, 5 | `TestCluster_followerCatchUp`, `TestFollower_catchUp/missed_push` |
 | ведомый недоступен во время записи | запись на главном OK, `Warn` с `node_id` ведомого | 3 | `TestReplicator_peerDown` |
@@ -324,25 +325,27 @@ cluster:
 | главный стартует со старым состоянием, у ведомого новее | главный принял состояние ведомого до открытия записи | 6 | `TestCluster_primaryStartupAdopts`, `TestStartup_adoptsNewest` |
 | главный потерял обе копии (`generation = 0`), ведомый жив | главный принял состояние ведомого; bootstrap не выполняется | 6 | `TestStartup_adoptsNewest/primary_empty` |
 | ведомый недоступен при старте главного | запись открылась по `startup_peer_timeout`, `Warn` | 6 | `TestCluster_primaryStartupTimeout`, `TestStartup_timeout` |
-| стартовый `Adopt` главного упал (нет backup) | запись не открывается, `Adopt` повторяется раз в `sync_interval` | 6 | `TestStartup_adoptFails` |
-| запись на главном до окончания опроса | `PRIMARY_UNAVAILABLE`, write health `NOT_SERVING` | 6 | `TestStartup_gateClosed` |
+| стартовый `Adopt` главного упал (нет backup) | запись не открывается, `Adopt` повторяется раз в `sync_interval`; отмена ctx оставляет запись закрытой | 6 | `TestStartup_adoptFails`, `TestStartup_gateClosed` |
+| запись на главном до окончания опроса | `PRIMARY_UNAVAILABLE`, write health `NOT_SERVING`; после опроса health `SERVING` сразу | 6 | `TestService_holdWrites`, `TestReconciler_checkWritesNow`, `TestCluster_primaryStartupTimeout` |
 | `PushState` со старым или равным `generation` | `accepted: false`, состояние не изменилось | 4 | `TestService_Adopt/older`, `TestService_Adopt/same`, `TestClusterHandler_PushState/not_newer` |
 | равный `generation`, другие серверы | `accepted: false`, `Error` в логе ведомого | 4 | `TestService_Adopt/same_generation_conflict` |
-| backup ведомого недоступен при push | `BACKUP_UNAVAILABLE`, `generation` ведомого прежний; главный: `Warn`; ведомый догонит после возврата диска | 4, 5 | `TestService_Adopt/backup_unavailable`, `TestStore_Commit/backup_write_fails_restores_previous`, `TestFollower_catchUp/after_error` |
+| backup ведомого недоступен при push | `BACKUP_UNAVAILABLE`, `generation` ведомого прежний; главный: `Warn`; ведомый догонит после возврата диска | 4, 5 | `TestService_Adopt/backup_unavailable`, `TestStore_Commit_backupWriteFailsRestoresPrevious`, `TestStore_Commit_restoreFails`, `TestFollower_catchUp/after_error` |
 | сбой ведомого посреди `Adopt` | как сбой посреди записи 0001: на старте выигрывает валидная копия с большим `generation`; догонялка довершает | 4, 5 | существующие `TestStore_Load_crash/*`, `TestStore_Commit/crash_between_copies` |
 | apply на ведомом упал после сохранения | `accepted: true`, статус ведомого `DRIFTED`, reconciler повторит | 4 | `TestService_Adopt/apply_failed` |
-| файл ведомого — симлинк при push | `accepted: true`, состояние сохранено, статус `UNMANAGED` | 4 | `TestService_Adopt/unmanaged` |
+| файл ведомого — симлинк при push (в том числе висячий) | `accepted: true`, состояние сохранено, статус `UNMANAGED`, повторов apply нет | 4 | `TestService_Adopt/unmanaged_target`, `TestService_Adopt/unmanaged_missing_target` |
 | ведомый с защёлкой `STATE_CORRUPTED` | `PushState` → `STATE_CORRUPTED`; главный: `Warn`; лечится перезапуском ведомого | 4 | `TestService_Adopt/corrupted` |
 | у ведомого `max_servers` меньше (нарушено A2) | `Adopt` → `TOO_MANY_SERVERS`, главный: `Warn` при каждом push; расхождение до исправления конфига | 4 | `TestService_Adopt/too_many_servers` |
 | DHCP перетёр файл на ведомом | у ведомого `DRIFTED`, у главного `IN_SYNC`; виден в `nodes` обоих | 7, 8 | `TestCluster_followerDrift` |
 | пир недоступен при `list` | `reachable: false`, остальное OK | 8 | `TestHandler_ListServers_nodes/peer_down` |
-| оба узла `primary` | push отклоняется с `NOT_PRIMARY`, `Error` в логе обоих | 9 | `TestCluster_bothPrimary` |
+| оба узла `primary` | push отклоняется с `NOT_PRIMARY`, `Error` «peer is not a follower» в логе обоих, в том числе у уже работающего главного | 9 | `TestCluster_bothPrimary`, `TestReplicator_peerNotFollower`, `TestStartup_peerNotFollower` |
 | оба узла `follower` | пересланная запись получает `NOT_PRIMARY`, по кругу не ходит | 9 | `TestCluster_bothFollower` |
 | на старте главного ведомый отвечает с `role: primary` | `Error` «peer is not a follower»; его состояние не принимается | 6, 9 | `TestStartup_peerNotFollower` |
 | ведомый впереди главного во время работы (главный стартовал по таймауту без него и записал) | push отклоняется, `Error` «follower is ahead of primary» у главного и «primary is behind follower» у ведомого; desired расходятся до ручного вмешательства | 3, 5 | `TestReplicator_followerAhead`, `TestFollower_catchUp/primary_behind` |
 | две записи подряд, push второй пришёл раньше первой | первый push отклонён как не новее, ошибки «ahead» нет; итог — последняя запись | 3, 4 | `TestReplicator_followerAhead/reordered_push_not_reported` |
 | `standalone` | поведение и ответы 0001, `nodes` пуст | 1 | все тесты 0001, `TestCluster_standalone` |
 | неверный блок `cluster` | отказ старта, код 1, ошибка с именем поля | 10 | `TestLoadConfig_cluster/*` (перечислены в REQ-10) |
+| главный вернулся после долгого отказа | ведомый переподключается не позже чем через секунду и снова пересылает записи | 2, 5 | `TestCluster_addOnFollower` (ведомый стартует раньше главного) |
+| роль в конфиге не задана (конфиг без проверки) | `app.New` отказывает с ошибкой, без паники | 1 | `TestClusterRole` |
 
 Интеграционные тесты (`TestCluster_*`, тег `integration`) поднимают два настоящих `app.App` в одном процессе: у каждого свои `t.TempDir()` для `resolv.conf`, state и backup, и TCP на `127.0.0.1:0`; короткие интервалы в конфиге и `require.Eventually`. Unit-тесты таймеров — `testing/synctest`.
 
@@ -373,7 +376,7 @@ cluster:
 | T-2 | `Service.commitLocked`: общий хвост записи для `write` и будущего `Adopt` | — | `refactor(service): share the persist and apply steps of a write` |
 | T-3 | `cluster.proto`, `Role`, `NodeState`, `nodes`, `PRIMARY_UNAVAILABLE`, `NOT_PRIMARY`; `make gogen` | 1, 8 | `feat(api): add the cluster service and node states` |
 | T-4 | блок `cluster` в `config.proto` и проверки | 10 | `feat(config): add the cluster block` |
-| T-5 | `Service.Adopt`, `ErrPrimarySyncing`; `internal/cluster`: replicator, follower, startup | 3, 4, 5, 6 | `feat(cluster): replicate desired state from the primary` |
+| T-5 | `Service.Adopt`, `ErrPrimaryUnavailable` («primary is syncing with followers»); `internal/cluster`: replicator, follower, startup | 3, 4, 5, 6 | `feat(cluster): replicate desired state from the primary` |
 | T-6 | CLAUDE.md (Layout), `go-code-style` §1, depguard для `internal/cluster` и `internal/handlers/cluster` | — | `chore(ai): add the cluster packages to the layout and boundaries` |
 | T-7 | `ClusterService`, клиенты пиров, forwarder, `ToStatus` для готовых статусов, `nodes` в `ListServers` | 2, 8, 9 | `feat(grpc): serve the cluster service and forward writes` |
 | T-8 | сборка по роли, межузловой listener, горутины follower/startup | 1, 5, 6, 7 | `feat(server): wire cluster roles into dnsmgrd` |
@@ -402,3 +405,9 @@ cluster:
 | 2026-12-05 | Запись на главном до конца стартового опроса отклоняется с `PRIMARY_UNAVAILABLE` | решение пользователя (Q2): клиент с таймаутом 5 с иначе ждал бы до 30 с |
 | 2026-12-05 | Ведомый пересылает запись в `DnsWriteService` главного, зарегистрированный и на `cluster.listen`; на ведомом этот сервис отвечает `NOT_PRIMARY` | решение агента по поручению пользователя (Q3): не дублирует API записи; открытость межузлового порта та же при любом варианте и записана в «Ограничения» |
 | 2026-12-05 | Хендлер записи остаётся в `internal/handlers/dns/dns.go`, а не `write.go` | решение пользователя (Q4), как на этапе рефакторинга |
+| 2026-12-05 | `PRIMARY_UNAVAILABLE` при пересылке не обещает «ничего не изменилось» | предложил ревьюер: gRPC не отличает «не дошло» от «оборвалось после отправки»; честнее попросить проверить `list` |
+| 2026-12-05 | Соединение к соседу переподключается не реже раза в секунду (`reconnectMax`) | найдено интеграционным тестом: стандартный backoff gRPC растёт до 2 минут, и всё это время вызовы к вернувшемуся главному сразу падают |
+| 2026-12-05 | После стартового опроса главный сразу проверяет запись (`Reconciler.CheckWritesNow`) | предложил ревьюер: иначе health оставался `NOT_SERVING` до `rescan_interval` (30 с), хотя запись уже открыта |
+| 2026-12-05 | Ведомый берёт состояние только у узла в роли primary (`Error` «peer is not a primary») | предложил ревьюер: симметрично проверке ролей у главного на старте |
+| 2026-12-05 | Отказ `PushState` с `NOT_PRIMARY` у работающего главного — `Error` «peer is not a follower», а не `Warn` | предложил ревьюер (major): иначе два главных выглядели как выключенный ведомый |
+| 2026-12-05 | Отдельный sentinel `ErrPrimarySyncing` не заведён: удержание записи — `ErrPrimaryUnavailable` с текстом «primary is syncing with followers» | у клиента и у health один и тот же смысл: записать нельзя, ничего не изменилось |
