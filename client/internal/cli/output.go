@@ -87,7 +87,10 @@ func printNodes(w io.Writer, nodes []dnsclient.Node) error {
 	_, _ = fmt.Fprintln(tw, "NODE\tROLE\tREACHABLE\tGENERATION\tSTATUS")
 
 	for _, n := range nodes {
-		gen, status, reachable := "-", "-", "no"
+		gen := "-"
+		status := "-"
+		reachable := "no"
+
 		if n.Reachable {
 			reachable = "yes"
 		}
