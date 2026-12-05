@@ -1,0 +1,12 @@
+# node-a: the primary. It writes and pushes the state to node-b.
+node_id: node-a
+resolv_conf_path: /data/etc/resolv.conf
+state_dir: /data/state
+backup:
+  dir: /backup              # a separate volume: a mount point, like a backup disk
+cluster:
+  role: primary
+  listen: 0.0.0.0:7070
+  peers:
+    - node_id: node-b
+      address: node-b:7070

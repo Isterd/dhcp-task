@@ -1,0 +1,41 @@
+# Two-node dnsmgr demo: make demo-up, then see docs/execution.md.
+# Each node manages /data/etc/resolv.conf in its own volume, not the
+# container's /etc/resolv.conf: Docker mounts that one and the container
+# needs it for name lookups.
+name: dnsmgr-demo
+
+x-node: &node
+  build:
+    context: ../..
+    dockerfile: Dockerfile
+  image: dnsmgr-demo
+  entrypoint:
+    - sh
+    - -c
+    - |
+      mkdir -p /data/etc
+      [ -e /data/etc/resolv.conf ] || printf 'search example.com\nnameserver 192.0.2.53\n' > /data/etc/resolv.conf
+      exec dnsmgrd --config /etc/dnsmgr/config.yaml
+
+services:
+  node-a:
+    <<: *node
+    hostname: node-a
+    volumes:
+      - ./node-a.yaml:/etc/dnsmgr/config.yaml:ro
+      - node-a-data:/data
+      - node-a-backup:/backup
+
+  node-b:
+    <<: *node
+    hostname: node-b
+    volumes:
+      - ./node-b.yaml:/etc/dnsmgr/config.yaml:ro
+      - node-b-data:/data
+      - node-b-backup:/backup
+
+volumes:
+  node-a-data:
+  node-a-backup:
+  node-b-data:
+  node-b-backup:

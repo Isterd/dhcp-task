@@ -1,0 +1,6 @@
+.git
+.local
+bin
+coverage.txt
+coverage.html
+.claude/settings.local.json

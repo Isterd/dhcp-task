@@ -1,0 +1,12 @@
+# node-b: the follower. It forwards writes to node-a and takes its state.
+node_id: node-b
+resolv_conf_path: /data/etc/resolv.conf
+state_dir: /data/state
+backup:
+  dir: /backup
+cluster:
+  role: follower
+  listen: 0.0.0.0:7070
+  peers:
+    - node_id: node-a
+      address: node-a:7070

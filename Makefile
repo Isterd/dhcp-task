@@ -135,3 +135,13 @@ docker-%:
 		|| { printf '%s\n' "$$out"; exit 1; }
 	@echo "⇒ make $* in $(DOCKER_IMAGE)"
 	@$(DOCKER_RUN) make $* $(if $(filter command line environment,$(origin GO_PKGS)),GO_PKGS=$(GO_PKGS))
+
+DEMO_COMPOSE = docker compose -f deploy/compose/compose.yaml
+
+.PHONY: demo-up
+demo-up: #@makehelp Start the two-node cluster demo in docker compose (Dockerfile, deploy/compose)
+	$(DEMO_COMPOSE) up -d --build
+
+.PHONY: demo-down
+demo-down: #@makehelp Stop the cluster demo and remove its volumes
+	$(DEMO_COMPOSE) down -v
