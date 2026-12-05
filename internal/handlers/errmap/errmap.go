@@ -60,7 +60,7 @@ func clientMessage(reason dnsmgrv1.ErrorReason, err error) string {
 	case dnsmgrv1.ErrorReason_RESOLV_CONF_UNMANAGED:
 		return "resolv.conf is a symlink managed by another subsystem"
 	case dnsmgrv1.ErrorReason_PRIMARY_UNAVAILABLE:
-		return "primary node unavailable, nothing changed"
+		return "primary node unavailable; a write cut off mid-way may still be applied"
 	case dnsmgrv1.ErrorReason_NOT_PRIMARY:
 		return "not possible in this node's cluster role"
 	case dnsmgrv1.ErrorReason_SERVER_ALREADY_EXISTS, dnsmgrv1.ErrorReason_SERVER_NOT_FOUND,
@@ -77,9 +77,9 @@ func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 	if st, ok := status.FromError(err); ok {
 		log.InfoContext(
 			ctx,
-			"request failed on the primary",
+			"request failed upstream",
 			logattr.Method, method,
-			"code", st.Code().String(),
+			logattr.Reason, upstreamReason(st),
 			logattr.Err, err,
 		)
 
@@ -167,4 +167,14 @@ func reasonStatus(
 	}
 
 	return withDetails(status.New(code, clientMessage(reason, err)), info)
+}
+
+func upstreamReason(st *status.Status) string {
+	for _, d := range st.Details() {
+		if info, ok := d.(*errdetails.ErrorInfo); ok {
+			return info.GetReason()
+		}
+	}
+
+	return st.Code().String()
 }

@@ -67,6 +67,10 @@ func (p *Peer) NodeID() string { return p.id }
 
 func (p *Peer) Push(ctx context.Context, st dns.State) (cluster.PushResult, error) {
 	resp, err := p.cluster.PushState(ctx, &dnsmgrv1.PushStateRequest{State: toProtoReplicated(st)})
+	if hasReason(status.Convert(err), dnsmgrv1.ErrorReason_NOT_PRIMARY) {
+		return cluster.PushResult{}, fmt.Errorf("push to %s: %w", p.id, dns.ErrNotPrimary)
+	}
+
 	if err != nil {
 		return cluster.PushResult{}, fmt.Errorf("push to %s: %w", p.id, err)
 	}
@@ -115,18 +119,20 @@ func (p *Peer) Remove(ctx context.Context, servers []string) (*dnsmgrv1.DnsState
 // primary never answered) from the primary's own answer.
 func forwardErr(err error) error {
 	st := status.Convert(err)
-	if st.Code() != codes.Unavailable || hasErrorInfo(st) {
+	if st.Code() != codes.Unavailable || hasReason(st, dnsmgrv1.ErrorReason_ERROR_REASON_UNSPECIFIED) {
 		return err
 	}
 
 	return fmt.Errorf("forward to primary: %s: %w", st.Message(), dns.ErrPrimaryUnavailable)
 }
 
-func hasErrorInfo(st *status.Status) bool {
+// hasReason: the status carries ErrorInfo with reason; UNSPECIFIED matches
+// any ErrorInfo, that is, an answer of dnsmgrd rather than of the transport.
+func hasReason(st *status.Status, reason dnsmgrv1.ErrorReason) bool {
 	return slices.ContainsFunc(st.Details(), func(d any) bool {
-		_, ok := d.(*errdetails.ErrorInfo)
+		info, ok := d.(*errdetails.ErrorInfo)
 
-		return ok
+		return ok && (reason == dnsmgrv1.ErrorReason_ERROR_REASON_UNSPECIFIED || info.GetReason() == reason.String())
 	})
 }
 

@@ -11,8 +11,8 @@ import (
 
 func ToProtoState(o dns.Observation) *dnsmgrv1.DnsState {
 	state := &dnsmgrv1.DnsState{
-		Desired:      ToProtoServers(o.Desired.Servers),
-		Applied:      ToProtoServers(o.Applied),
+		Desired:      toProtoServers(o.Desired.Servers),
+		Applied:      toProtoServers(o.Applied),
 		Status:       toProtoStatus(o.Status),
 		StatusReason: o.Reason,
 		Generation:   o.Desired.Generation,
@@ -29,7 +29,7 @@ func ToProtoState(o dns.Observation) *dnsmgrv1.DnsState {
 	return state
 }
 
-func ToProtoServers(addrs []netip.Addr) []*dnsmgrv1.DnsServer {
+func toProtoServers(addrs []netip.Addr) []*dnsmgrv1.DnsServer {
 	out := make([]*dnsmgrv1.DnsServer, 0, len(addrs))
 
 	for _, a := range addrs {

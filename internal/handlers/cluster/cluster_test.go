@@ -8,10 +8,12 @@ import (
 	"net/netip"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -42,11 +44,18 @@ type memConn struct {
 	cluster dnsmgrv1.ClusterServiceServer
 	write   dnsmgrv1.DnsWriteServiceServer
 	err     error // a transport failure for every call
+	hang    bool  // a peer that never answers
 }
 
 func (c *memConn) Invoke(ctx context.Context, method string, args, reply any, _ ...grpc.CallOption) error {
 	if c.err != nil {
 		return c.err
+	}
+
+	if c.hang {
+		<-ctx.Done()
+
+		return status.FromContextError(ctx.Err()).Err() //nolint:wrapcheck // what the transport returns
 	}
 
 	req := proto.Clone(args.(proto.Message)) //nolint:forcetypeassert // gRPC stubs pass proto messages
@@ -138,6 +147,16 @@ func (r *replica) Remove(ctx context.Context, servers []string) (dns.Observation
 	return r.Add(ctx, servers)
 }
 
+func reason(err error) string {
+	for _, d := range status.Convert(err).Details() {
+		if info, ok := d.(*errdetails.ErrorInfo); ok {
+			return info.GetReason()
+		}
+	}
+
+	return ""
+}
+
 func state(gen uint64, servers ...string) dns.State {
 	st := dns.State{Generation: gen, NodeID: nodeA}
 	for _, s := range servers {
@@ -218,9 +237,30 @@ func TestClusterHandler_PushState(t *testing.T) {
 
 		_, err := push(t, node(svc, cluster.RolePrimary, nil), state(5, "10.0.0.5"))
 
-		assert.Equal(t, codes.FailedPrecondition, status.Code(err))
-		assert.Contains(t, err.Error(), "cluster role")
+		require.ErrorIs(t, err, dns.ErrNotPrimary, "NOT_PRIMARY is told apart from a follower that is down")
 		assert.Equal(t, uint64(2), svc.st.Generation)
+	})
+
+	t.Run("apply_failed", func(t *testing.T) {
+		t.Parallel()
+
+		svc := &replica{st: state(2, srv1), adoptErr: &dns.ApplyError{Generation: 5, Err: errNoStreams}}
+
+		res, err := push(t, node(svc, cluster.RoleFollower, nil), state(5, "10.0.0.5"))
+
+		require.NoError(t, err, "the state is committed, only resolv.conf failed")
+		assert.True(t, res.Accepted)
+	})
+
+	t.Run("conflict", func(t *testing.T) {
+		t.Parallel()
+
+		svc := &replica{st: state(5, srv1), adoptErr: fmt.Errorf("adopt: %w", dns.ErrStateConflict)}
+
+		res, err := push(t, node(svc, cluster.RoleFollower, nil), state(5, "10.0.0.5"))
+
+		require.NoError(t, err)
+		assert.Equal(t, cluster.PushResult{LocalGeneration: 5}, res)
 	})
 }
 
@@ -247,6 +287,7 @@ func TestForward_passesPrimaryError(t *testing.T) {
 	// The follower's handler maps it again: it must stay ALREADY_EXISTS.
 	err = errmap.ToStatus(t.Context(), discard, "AddServers", err)
 	assert.Equal(t, codes.AlreadyExists, status.Code(err))
+	assert.Equal(t, "SERVER_ALREADY_EXISTS", reason(err))
 }
 
 func TestForward_success(t *testing.T) {
@@ -269,7 +310,9 @@ func TestForward_unreachable(t *testing.T) {
 	_, err := clusterhandler.NewPeer(nodeA, cluster.RolePrimary, conn).Remove(t.Context(), []string{srv1})
 
 	require.ErrorIs(t, err, dns.ErrPrimaryUnavailable)
-	assert.Equal(t, codes.Unavailable, status.Code(errmap.ToStatus(t.Context(), discard, "RemoveServers", err)))
+	err = errmap.ToStatus(t.Context(), discard, "RemoveServers", err)
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+	assert.Equal(t, "PRIMARY_UNAVAILABLE", reason(err))
 }
 
 // A write that reached the primary but got no answer in time may have
@@ -294,6 +337,7 @@ func TestForwardTarget_onFollower(t *testing.T) {
 	_, err := clusterhandler.NewPeer(nodeB, cluster.RoleFollower, conn).Add(t.Context(), []string{srv1})
 
 	assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+	assert.Equal(t, "NOT_PRIMARY", reason(err))
 	assert.Equal(t, uint64(1), follower.st.Generation)
 }
 
@@ -341,6 +385,30 @@ func TestHandler_ListServers_nodes(t *testing.T) {
 		assert.Equal(t, dnsmgrv1.Role_ROLE_FOLLOWER, down.GetRole(), "the role comes from the config")
 		assert.Nil(t, down.GetState())
 		assert.Equal(t, uint64(2), resp.GetState().GetGeneration(), "the local part does not depend on peers")
+	})
+
+	t.Run("role_from_answer", func(t *testing.T) {
+		t.Parallel()
+		// Configured as a follower, but the node says it is a primary.
+		other := &replica{st: state(2, srv1)}
+		peer := clusterhandler.NewPeer(nodeB, cluster.RoleFollower, node(other, cluster.RolePrimary, nil))
+
+		resp := list(t, clusterhandler.NewNodes(nodeA, cluster.RolePrimary, []*clusterhandler.Peer{peer}, time.Second))
+
+		assert.Equal(t, dnsmgrv1.Role_ROLE_PRIMARY, resp.GetNodes()[1].GetRole())
+	})
+
+	t.Run("peer_hangs", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			peer := clusterhandler.NewPeer(nodeB, cluster.RoleFollower, &memConn{hang: true})
+			start := time.Now()
+
+			resp := list(t, clusterhandler.NewNodes(nodeA, cluster.RolePrimary, []*clusterhandler.Peer{peer}, 2*time.Second))
+
+			assert.Equal(t, 2*time.Second, time.Since(start), "list waits no longer than push_timeout")
+			assert.False(t, resp.GetNodes()[1].GetReachable())
+		})
 	})
 
 	t.Run("standalone_empty", func(t *testing.T) {
