@@ -1,21 +1,25 @@
 @startuml c1-context
 !include <C4/C4_Context>
-title C1 — контекст dnsmgr
+LAYOUT_TOP_DOWN()
+title C1 — контекст dnsmgr: СХД из двух контроллеров
 
-Person(operator, "Оператор СХД", "Управляет DNS-серверами контроллера")
-System(dnsctl, "dnsctl", "CLI: list / add / remove")
-System(dnsmgrd, "dnsmgrd", "Хранит desired, применяет его к resolv.conf, следит за внешними изменениями")
-System_Ext(dhcp, "DHCP-клиент", "dhclient / NetworkManager / dhcpcd; может переписать resolv.conf в любой момент")
+Person(operator, "Оператор СХД", "Управляет DNS-серверами СХД через любой контроллер")
 System_Ext(monitoring, "Мониторинг", "grpc.health.v1, journald")
-SystemDb_Ext(resolv, "/etc/resolv.conf", "applied: что реально видит резолвер")
-SystemDb_Ext(sysdisk, "Системный диск", "primary: <state_dir>/state.json")
-SystemDb_Ext(backupdisk, "Резервный диск", "backup: <backup.dir>/dnsmgr/state.json")
 
-Rel(operator, dnsctl, "запускает")
-Rel(dnsctl, dnsmgrd, "gRPC", "unix socket, по желанию TCP")
-Rel(monitoring, dnsmgrd, "health, логи")
-Rel(dnsmgrd, sysdisk, "пишет и читает состояние")
-Rel(dnsmgrd, backupdisk, "пишет и читает состояние")
-Rel(dnsmgrd, resolv, "читает на каждый list, применяет desired, следит за каталогом")
-Rel(dhcp, resolv, "переписывает")
+Enterprise_Boundary(san, "СХД") {
+  System(ctrlA, "Контроллер A: dnsmgrd + dnsctl", "Главный: выполняет запись и рассылает состояние")
+  System(ctrlB, "Контроллер B: dnsmgrd + dnsctl", "Ведомый: пересылает запись главному, догоняет его")
+}
+
+System_Ext(dhcpA, "DHCP-клиент A", "может переписать resolv.conf контроллера A")
+System_Ext(dhcpB, "DHCP-клиент B", "может переписать resolv.conf контроллера B")
+
+Rel(operator, ctrlA, "dnsctl list / add / remove")
+Rel(operator, ctrlB, "dnsctl list / add / remove")
+Rel_R(ctrlA, ctrlB, "состояние DNS", "межузловой gRPC")
+Rel(monitoring, ctrlA, "health, логи")
+Rel(monitoring, ctrlB, "health, логи")
+Rel(dhcpA, ctrlA, "переписывает resolv.conf")
+Rel(dhcpB, ctrlB, "переписывает resolv.conf")
+
 @enduml

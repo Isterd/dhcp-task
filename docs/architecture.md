@@ -4,13 +4,25 @@
 
 ## Диаграммы C4
 
-| Уровень | Файл | Что показывает |
-|---|---|---|
-| C1, контекст | [`c4/c1-context.puml`](c4/c1-context.puml) | оператор, `dnsctl`, `dnsmgrd`, DHCP-клиент, `resolv.conf`, два диска |
-| C2, контейнеры | [`c4/c2-container.puml`](c4/c2-container.puml) | два бинарника, файлы, systemd |
-| C3, компоненты | [`c4/c3-component.puml`](c4/c3-component.puml) | пакеты `dnsmgrd` и вызовы между ними |
+Актуальная архитектура — кластер из двух узлов; режим `standalone` — тот же узел без межузлового порта. Диаграммы спеки 0001 остаются там как исходный дизайн одного узла.
 
-Рендер: `make diagrams` (нужен plantuml).
+**C1, контекст:** оператор, СХД из двух контроллеров, DHCP-клиенты, мониторинг.
+
+![C1 — контекст](c4/c1-context.svg)
+
+Исходник: [c1-context.puml](c4/c1-context.puml)
+
+**C2, контейнеры:** на каждом узле `dnsctl`, `dnsmgrd`, системный и резервный диск, `resolv.conf`, DHCP-клиент; межузловой gRPC.
+
+![C2 — контейнеры](c4/c2-container.svg)
+
+Исходник: [c2-container.puml](c4/c2-container.puml)
+
+**C3, компоненты:** пакеты `dnsmgrd`, включая `internal/cluster` и `internal/handlers/cluster`, и вызовы между ними.
+
+![C3 — компоненты](c4/c3-component.svg)
+
+Исходник: [c3-component.puml](c4/c3-component.puml)
 
 ## Два состояния
 

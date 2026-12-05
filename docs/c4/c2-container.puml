@@ -1,25 +1,52 @@
 @startuml c2-container
 !include <C4/C4_Container>
-title C2 — контейнеры
+LAYOUT_TOP_DOWN()
+title C2 — контейнеры: два узла кластера
 
 Person(operator, "Оператор СХД")
 
-System_Boundary(sys, "dnsmgr") {
-  Container(dnsctl, "dnsctl", "Go, cobra; client/", "Вывод table/json, коды выхода, сообщения по ErrorReason")
-  Container(dnsmgrd, "dnsmgrd", "Go, gRPC; cmd/dnsmgrd + internal/", "DnsReadService, DnsWriteService, health; хранение, применение, наблюдение за файлом")
+System_Boundary(nodeA, "node-a (primary)") {
+  Container(ctlA, "dnsctl", "Go, cobra", "list / add / remove")
+  Container(dA, "dnsmgrd", "Go, gRPC", "пишет только он; рассылает состояние; опрашивает ведомого на старте")
+  ContainerDb(sysA, "Системный диск", "state.json", "основная копия")
+  ContainerDb(bakA, "Резервный диск", "dnsmgr/state.json", "резервная копия")
+  ContainerDb(rcA, "resolv.conf", "файл", "applied узла A")
+  System_Ext(dhcpA, "DHCP-клиент A")
 }
 
-ContainerDb_Ext(primary, "state.json (primary)", "системный диск")
-ContainerDb_Ext(backup, "state.json (backup)", "резервный диск")
-ContainerDb_Ext(resolv, "/etc/resolv.conf")
-System_Ext(dhcp, "DHCP-клиент")
-System_Ext(systemd, "systemd", "юнит, хардинг, журнал")
+System_Boundary(nodeB, "node-b (follower)") {
+  Container(ctlB, "dnsctl", "Go, cobra", "list / add / remove")
+  Container(dB, "dnsmgrd", "Go, gRPC", "пересылает запись главному; принимает только больший generation; догоняет раз в sync_interval")
+  ContainerDb(sysB, "Системный диск", "state.json", "основная копия")
+  ContainerDb(bakB, "Резервный диск", "dnsmgr/state.json", "резервная копия")
+  ContainerDb(rcB, "resolv.conf", "файл", "applied узла B")
+  System_Ext(dhcpB, "DHCP-клиент B")
+}
 
-Rel(operator, dnsctl, "запускает")
-Rel(dnsctl, dnsmgrd, "gRPC", "/run/dnsmgr/grpc.sock")
-Rel(systemd, dnsmgrd, "запускает, SIGTERM")
-Rel(dnsmgrd, primary, "atomic write")
-Rel(dnsmgrd, backup, "atomic write")
-Rel(dnsmgrd, resolv, "читает, пишет блок nameserver, inotify на каталог")
-Rel(dhcp, resolv, "переписывает")
+Rel(operator, ctlA, "запускает")
+Rel(operator, ctlB, "запускает")
+Rel(ctlA, dA, "gRPC", "unix-сокет")
+Rel(ctlB, dB, "gRPC", "unix-сокет")
+Rel(dA, sysA, "atomic write")
+Rel(dA, bakA, "atomic write")
+Rel(dA, rcA, "блок nameserver, inotify")
+Rel(dhcpA, rcA, "переписывает")
+Rel(dB, sysB, "atomic write")
+Rel(dB, bakB, "atomic write")
+Rel(dB, rcB, "блок nameserver, inotify")
+Rel(dhcpB, rcB, "переписывает")
+BiRel_R(dA, dB, "межузловой gRPC", "cluster.listen")
+Lay_R(nodeA, nodeB)
+
+note as wire
+  Межузловой gRPC (TCP cluster.listen):
+  A → B: ClusterService.PushState, GetState
+  B → A: пересылка записи в DnsWriteService, GetState
+end note
+
+note as standalone
+  role: standalone (по умолчанию) — один узел:
+  нет межузлового порта, всё как на node-a без рассылки.
+end note
+
 @enduml
