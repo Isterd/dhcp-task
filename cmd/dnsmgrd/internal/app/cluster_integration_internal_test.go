@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -339,4 +341,17 @@ func TestCluster_bothPrimary(t *testing.T) {
 	add(t, a, "10.0.0.1")
 
 	assert.Zero(t, generation(t, b), "a primary never takes another primary's push")
+
+	// b is up: the push was refused, not lost.
+	waitPeer(t, a)
+	assert.Equal(t, dnsmgrv1.Role_ROLE_PRIMARY, list(t, a).GetNodes()[1].GetRole())
+
+	conn, err := grpc.NewClient(p.addrB, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = dnsmgrv1.NewClusterServiceClient(conn).PushState(t.Context(), &dnsmgrv1.PushStateRequest{
+		State: &dnsmgrv1.ReplicatedState{Generation: 5, NodeId: nodeA, Servers: []string{"10.0.0.1"}},
+	})
+	assert.Equal(t, "NOT_PRIMARY", reason(err))
 }
