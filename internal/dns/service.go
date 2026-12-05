@@ -316,6 +316,17 @@ func (s *Service) write(ctx context.Context, raw []string, mutate mutation) (Obs
 		s.record(snap)
 	}
 
+	return s.commitLocked(ctx, func(ctx context.Context, cur State) (State, error) {
+		return s.store.Save(ctx, cur, next)
+	})
+}
+
+// commitLocked persists the state returned by persist and applies it. The
+// caller holds mu and has recorded any external change already.
+func (s *Service) commitLocked(
+	ctx context.Context,
+	persist func(ctx context.Context, cur State) (State, error),
+) (Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return Observation{}, fmt.Errorf("before persist: %w", err)
 	}
@@ -323,7 +334,7 @@ func (s *Service) write(ctx context.Context, raw []string, mutate mutation) (Obs
 	// From here on the protocol runs to the end even if the client leaves.
 	ctx = context.WithoutCancel(ctx)
 
-	st, err := s.store.Save(ctx, s.state, next)
+	st, err := persist(ctx, s.state)
 	if errors.Is(err, ErrStateCorrupted) {
 		s.corrupted = true
 
@@ -335,7 +346,7 @@ func (s *Service) write(ctx context.Context, raw []string, mutate mutation) (Obs
 		return s.observeLocked(ctx), fmt.Errorf("persist: %w", err)
 	}
 
-	snap, err = s.file.Read(ctx)
+	snap, err := s.file.Read(ctx)
 	if err != nil {
 		// Never render over content we could not read.
 		s.applyPending = true
