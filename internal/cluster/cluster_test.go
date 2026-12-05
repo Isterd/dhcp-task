@@ -649,3 +649,19 @@ func TestStartup_peerNotFollower(t *testing.T) {
 		assert.Equal(t, []string{"peer is not a follower"}, l.at(slog.LevelError))
 	})
 }
+
+func TestFollower_peerNotPrimary(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		svc := &fakeService{st: state(1)}
+		other := follower("ctrl-c", state(9, "10.0.0.9"))
+		l := newLogs()
+
+		stop := runFollower(t, svc, other, l)
+		defer stop()
+
+		synctest.Wait()
+		assert.Zero(t, svc.adopts, "only the primary's state is taken")
+		assert.Equal(t, []string{"peer is not a primary"}, l.at(slog.LevelError))
+	})
+}

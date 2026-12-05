@@ -71,6 +71,8 @@ func (r *Replicator) pushOne(ctx context.Context, p Peer, st dns.State) {
 	defer cancel()
 
 	res, err := p.Push(ctx, st)
+	cur := r.svc.Generation()
+
 	switch {
 	case err != nil:
 		r.log.Warn(
@@ -82,12 +84,12 @@ func (r *Replicator) pushOne(ctx context.Context, p Peer, st dns.State) {
 	case res.Accepted:
 	// Compared with the generation now, not the pushed one: a later write's
 	// push may have arrived first.
-	case res.LocalGeneration > r.svc.Generation():
+	case res.LocalGeneration > cur:
 		r.log.Error(
 			"follower is ahead of primary",
 			logattr.Node, p.NodeID(),
 			"follower_generation", res.LocalGeneration,
-			logattr.Generation, r.svc.Generation(),
+			logattr.Generation, cur,
 		)
 	}
 }

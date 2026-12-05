@@ -61,6 +61,12 @@ func (f *Follower) sync(ctx context.Context) {
 		return
 	}
 
+	if remote.Role != RolePrimary {
+		f.log.Error("peer is not a primary", logattr.Node, f.primary.NodeID(), "role", remote.Role.String())
+
+		return
+	}
+
 	_ = Take(ctx, f.svc, remote.State, f.log)
 }
 
@@ -70,6 +76,8 @@ func Take(ctx context.Context, svc adopter, st dns.State, log *slog.Logger) erro
 	_, err := svc.Adopt(ctx, st)
 
 	switch {
+	case ctx.Err() != nil:
+		// A stop between asking and adopting is not worth a warning.
 	case err == nil:
 		log.Info(
 			"replicated state taken",

@@ -51,13 +51,12 @@ func (s *Startup) Run(ctx context.Context) error {
 
 	best, missing := s.newest(answers)
 
-	switch {
-	case best.Generation > s.svc.Generation():
-		// A newer state must not be lost to the timeout: keep trying.
-		if !s.adopt(ctx, best) {
-			return nil
-		}
-	case len(missing) > 0:
+	// A newer state must not be lost to the timeout: keep trying.
+	if best.Generation > s.svc.Generation() && !s.adopt(ctx, best) {
+		return nil
+	}
+
+	if len(missing) > 0 {
 		s.log.Warn("startup without followers", "missing", missing, logattr.Generation, s.svc.Generation())
 	}
 
