@@ -71,7 +71,21 @@ func clientMessage(reason dnsmgrv1.ErrorReason, err error) string {
 }
 
 // ToStatus is the single domain → gRPC error mapping; it logs the error once.
+// An error that already is a gRPC status (a primary's answer forwarded by a
+// follower) passes as is: mapping it again would turn it into Internal.
 func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) error {
+	if st, ok := status.FromError(err); ok {
+		log.InfoContext(
+			ctx,
+			"request failed on the primary",
+			logattr.Method, method,
+			"code", st.Code().String(),
+			logattr.Err, err,
+		)
+
+		return st.Err()
+	}
+
 	if inv, ok := errors.AsType[*dns.InvalidServerError](err); ok {
 		return invalidArgument(fmt.Sprintf("servers[%d].address", inv.Index), inv.Reason)
 	}
@@ -81,31 +95,7 @@ func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 	}
 
 	if code, reason, ok := reasonOf(err); ok {
-		level := slog.LevelInfo
-
-		switch {
-		case code == codes.Internal:
-			level = slog.LevelError
-		case code == codes.Unavailable,
-			code == codes.FailedPrecondition && reason != dnsmgrv1.ErrorReason_TOO_MANY_SERVERS:
-			level = slog.LevelWarn
-		}
-
-		log.Log(
-			ctx,
-			level,
-			"request failed",
-			logattr.Method, method,
-			logattr.Reason, reason.String(),
-			logattr.Err, err,
-		)
-
-		info := &errdetails.ErrorInfo{Reason: reason.String(), Domain: errorDomain}
-		if ae, ok := errors.AsType[*dns.ApplyError](err); ok {
-			info.Metadata = map[string]string{"generation": strconv.FormatUint(ae.Generation, 10)}
-		}
-
-		return withDetails(status.New(code, clientMessage(reason, err)), info)
+		return reasonStatus(ctx, log, method, err, code, reason)
 	}
 
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -142,4 +132,39 @@ func withDetails(st *status.Status, details ...protoadapt.MessageV1) error {
 	}
 
 	return st.Err()
+}
+
+func reasonStatus(
+	ctx context.Context,
+	log *slog.Logger,
+	method string,
+	err error,
+	code codes.Code,
+	reason dnsmgrv1.ErrorReason,
+) error {
+	level := slog.LevelInfo
+
+	switch {
+	case code == codes.Internal:
+		level = slog.LevelError
+	case code == codes.Unavailable,
+		code == codes.FailedPrecondition && reason != dnsmgrv1.ErrorReason_TOO_MANY_SERVERS:
+		level = slog.LevelWarn
+	}
+
+	log.Log(
+		ctx,
+		level,
+		"request failed",
+		logattr.Method, method,
+		logattr.Reason, reason.String(),
+		logattr.Err, err,
+	)
+
+	info := &errdetails.ErrorInfo{Reason: reason.String(), Domain: errorDomain}
+	if ae, ok := errors.AsType[*dns.ApplyError](err); ok {
+		info.Metadata = map[string]string{"generation": strconv.FormatUint(ae.Generation, 10)}
+	}
+
+	return withDetails(status.New(code, clientMessage(reason, err)), info)
 }

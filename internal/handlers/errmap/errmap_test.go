@@ -175,3 +175,16 @@ func TestToStatus_invalidArgument(t *testing.T) {
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.Equal(t, []string{"servers"}, fieldViolations(err))
 }
+
+// A primary's answer forwarded by a follower keeps its code and reason.
+func TestToStatus_passesStatus(t *testing.T) {
+	t.Parallel()
+
+	primary := toStatus(t, fmt.Errorf("add 10.0.0.1: %w", dns.ErrServerAlreadyExists))
+
+	err := toStatus(t, primary)
+
+	assert.Equal(t, codes.AlreadyExists, status.Code(err))
+	assert.Equal(t, "SERVER_ALREADY_EXISTS", errorInfo(t, err).GetReason())
+	assert.Equal(t, status.Convert(primary).Message(), status.Convert(err).Message())
+}

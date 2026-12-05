@@ -87,7 +87,7 @@ func call(t *testing.T, req any, handler grpc.UnaryHandler) error {
 func addServers(t *testing.T, svc *fakeService) grpc.UnaryHandler {
 	t.Helper()
 
-	h := dnshandler.NewWriteService(svc, health.New(), slog.New(slog.DiscardHandler))
+	h := dnshandler.NewWriteService(dnshandler.NewLocal(svc), health.New(), slog.New(slog.DiscardHandler))
 
 	return func(ctx context.Context, req any) (any, error) {
 		r, ok := req.(*dnsmgrv1.AddServersRequest)
@@ -184,7 +184,7 @@ func TestServices(t *testing.T) {
 func TestRecovery(t *testing.T) {
 	t.Parallel()
 
-	read := dnshandler.NewReadService(&fakeService{panic: true})
+	read := dnshandler.NewReadService(&fakeService{panic: true}, nil)
 
 	err := call(t, &dnsmgrv1.ListServersRequest{}, func(ctx context.Context, req any) (any, error) {
 		r, ok := req.(*dnsmgrv1.ListServersRequest)

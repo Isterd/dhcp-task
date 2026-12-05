@@ -44,8 +44,8 @@ func newGRPCServer(
 	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(chain...))
 
 	services := []service{
-		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: dnshandler.NewReadService(svc)},
-		{desc: &dnsmgrv1.DnsWriteService_ServiceDesc, impl: dnshandler.NewWriteService(svc, h, log)},
+		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: dnshandler.NewReadService(svc, nil)},
+		{desc: &dnsmgrv1.DnsWriteService_ServiceDesc, impl: dnshandler.NewWriteService(dnshandler.NewLocal(svc), h, log)},
 		{desc: &healthpb.Health_ServiceDesc, impl: h.Server()},
 	}
 

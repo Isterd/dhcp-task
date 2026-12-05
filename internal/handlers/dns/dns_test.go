@@ -54,8 +54,8 @@ func newHandlers(svc *fakeService) *handlers {
 	hs := health.New()
 
 	return &handlers{
-		read:   dnshandler.NewReadService(svc),
-		write:  dnshandler.NewWriteService(svc, hs, slog.New(slog.DiscardHandler)),
+		read:   dnshandler.NewReadService(svc, nil),
+		write:  dnshandler.NewWriteService(dnshandler.NewLocal(svc), hs, slog.New(slog.DiscardHandler)),
 		health: hs,
 	}
 }
