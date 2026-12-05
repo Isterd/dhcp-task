@@ -1116,7 +1116,7 @@ func TestService_Adopt(t *testing.T) {
 		assert.Equal(t, dns.StatusDrifted, o.Status)
 	})
 
-	for _, target := range []string{"target", "missing-target"} {
+	for _, target := range []string{"target", "missing_target"} {
 		t.Run("unmanaged_"+target, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, "")
