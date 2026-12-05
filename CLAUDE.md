@@ -42,7 +42,7 @@ internal/cluster/       spec 0002: Replicator (push after a write), Follower (ca
 internal/logattr/       shared log attribute keys
 internal/handlers/      dns/ (dns.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/, cluster/ (ClusterService, peer clients, forwarder)
 configs/ systemd/
-docs/                   pillars (index, build, execution, architecture, configuration, cli, failure-scenarios, ai-process), c4/, gen/, specs/
+docs/                   pillars (index, build, execution, architecture, cluster, configuration, cli, failure-scenarios, ai-process), c4/, gen/, specs/
 ```
 
 ## Commands
