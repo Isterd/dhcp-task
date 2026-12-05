@@ -23,6 +23,64 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Роль узла в кластере.
+type Role int32
+
+const (
+	// Не задана; сервер её не возвращает.
+	Role_ROLE_UNSPECIFIED Role = 0
+	// Узел без кластера: пишет сам и ни с кем не синхронизируется.
+	Role_ROLE_STANDALONE Role = 1
+	// Главный: единственный узел кластера, который выполняет запись и
+	// рассылает состояние ведомым.
+	Role_ROLE_PRIMARY Role = 2
+	// Ведомый: пересылает запись главному и принимает его состояние.
+	Role_ROLE_FOLLOWER Role = 3
+)
+
+// Enum value maps for Role.
+var (
+	Role_name = map[int32]string{
+		0: "ROLE_UNSPECIFIED",
+		1: "ROLE_STANDALONE",
+		2: "ROLE_PRIMARY",
+		3: "ROLE_FOLLOWER",
+	}
+	Role_value = map[string]int32{
+		"ROLE_UNSPECIFIED": 0,
+		"ROLE_STANDALONE":  1,
+		"ROLE_PRIMARY":     2,
+		"ROLE_FOLLOWER":    3,
+	}
+)
+
+func (x Role) Enum() *Role {
+	p := new(Role)
+	*p = x
+	return p
+}
+
+func (x Role) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Role) Descriptor() protoreflect.EnumDescriptor {
+	return file_dnsmgr_v1_dns_proto_enumTypes[0].Descriptor()
+}
+
+func (Role) Type() protoreflect.EnumType {
+	return &file_dnsmgr_v1_dns_proto_enumTypes[0]
+}
+
+func (x Role) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Role.Descriptor instead.
+func (Role) EnumDescriptor() ([]byte, []int) {
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{0}
+}
+
 // Статус синхронизации desired и resolv.conf на этом узле.
 type SyncStatus int32
 
@@ -71,11 +129,11 @@ func (x SyncStatus) String() string {
 }
 
 func (SyncStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_dnsmgr_v1_dns_proto_enumTypes[0].Descriptor()
+	return file_dnsmgr_v1_dns_proto_enumTypes[1].Descriptor()
 }
 
 func (SyncStatus) Type() protoreflect.EnumType {
-	return &file_dnsmgr_v1_dns_proto_enumTypes[0]
+	return &file_dnsmgr_v1_dns_proto_enumTypes[1]
 }
 
 func (x SyncStatus) Number() protoreflect.EnumNumber {
@@ -84,7 +142,7 @@ func (x SyncStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SyncStatus.Descriptor instead.
 func (SyncStatus) EnumDescriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{0}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{1}
 }
 
 // Запрос списка серверов.
@@ -127,8 +185,11 @@ func (*ListServersRequest) Descriptor() ([]byte, []int) {
 // Ответ на ListServers.
 type ListServersResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Текущее состояние DNS на узле.
-	State         *DnsState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// Текущее состояние DNS на узле, который ответил.
+	State *DnsState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// Все известные узлу узлы кластера, включая его самого, в порядке
+	// конфига. Пусто, если узел работает без кластера (role standalone).
+	Nodes         []*NodeState `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -170,6 +231,86 @@ func (x *ListServersResponse) GetState() *DnsState {
 	return nil
 }
 
+func (x *ListServersResponse) GetNodes() []*NodeState {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+// Состояние одного узла кластера, каким его видит ответивший узел.
+type NodeState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Идентификатор узла (node_id из его конфига).
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Роль узла в кластере.
+	Role Role `protobuf:"varint,2,opt,name=role,proto3,enum=dnsmgr.v1.Role" json:"role,omitempty"`
+	// Ответил ли узел на запрос состояния. Для самого ответившего узла — всегда true.
+	Reachable bool `protobuf:"varint,3,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// Состояние DNS узла; пусто, если reachable = false.
+	State         *DnsState `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeState) Reset() {
+	*x = NodeState{}
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeState) ProtoMessage() {}
+
+func (x *NodeState) ProtoReflect() protoreflect.Message {
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeState.ProtoReflect.Descriptor instead.
+func (*NodeState) Descriptor() ([]byte, []int) {
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *NodeState) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NodeState) GetRole() Role {
+	if x != nil {
+		return x.Role
+	}
+	return Role_ROLE_UNSPECIFIED
+}
+
+func (x *NodeState) GetReachable() bool {
+	if x != nil {
+		return x.Reachable
+	}
+	return false
+}
+
+func (x *NodeState) GetState() *DnsState {
+	if x != nil {
+		return x.State
+	}
+	return nil
+}
+
 // Запрос на добавление серверов.
 type AddServersRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -182,7 +323,7 @@ type AddServersRequest struct {
 
 func (x *AddServersRequest) Reset() {
 	*x = AddServersRequest{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[2]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -194,7 +335,7 @@ func (x *AddServersRequest) String() string {
 func (*AddServersRequest) ProtoMessage() {}
 
 func (x *AddServersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[2]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -207,7 +348,7 @@ func (x *AddServersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddServersRequest.ProtoReflect.Descriptor instead.
 func (*AddServersRequest) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{2}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AddServersRequest) GetServers() []*DnsServer {
@@ -228,7 +369,7 @@ type AddServersResponse struct {
 
 func (x *AddServersResponse) Reset() {
 	*x = AddServersResponse{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[3]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -240,7 +381,7 @@ func (x *AddServersResponse) String() string {
 func (*AddServersResponse) ProtoMessage() {}
 
 func (x *AddServersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[3]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -253,7 +394,7 @@ func (x *AddServersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddServersResponse.ProtoReflect.Descriptor instead.
 func (*AddServersResponse) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{3}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AddServersResponse) GetState() *DnsState {
@@ -274,7 +415,7 @@ type RemoveServersRequest struct {
 
 func (x *RemoveServersRequest) Reset() {
 	*x = RemoveServersRequest{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[4]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -286,7 +427,7 @@ func (x *RemoveServersRequest) String() string {
 func (*RemoveServersRequest) ProtoMessage() {}
 
 func (x *RemoveServersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[4]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -299,7 +440,7 @@ func (x *RemoveServersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveServersRequest.ProtoReflect.Descriptor instead.
 func (*RemoveServersRequest) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{4}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RemoveServersRequest) GetServers() []*DnsServer {
@@ -320,7 +461,7 @@ type RemoveServersResponse struct {
 
 func (x *RemoveServersResponse) Reset() {
 	*x = RemoveServersResponse{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[5]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +473,7 @@ func (x *RemoveServersResponse) String() string {
 func (*RemoveServersResponse) ProtoMessage() {}
 
 func (x *RemoveServersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[5]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +486,7 @@ func (x *RemoveServersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveServersResponse.ProtoReflect.Descriptor instead.
 func (*RemoveServersResponse) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{5}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RemoveServersResponse) GetState() *DnsState {
@@ -381,7 +522,7 @@ type DnsState struct {
 
 func (x *DnsState) Reset() {
 	*x = DnsState{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -393,7 +534,7 @@ func (x *DnsState) String() string {
 func (*DnsState) ProtoMessage() {}
 
 func (x *DnsState) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[6]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -406,7 +547,7 @@ func (x *DnsState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsState.ProtoReflect.Descriptor instead.
 func (*DnsState) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{6}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DnsState) GetDesired() []*DnsServer {
@@ -470,7 +611,7 @@ type DnsServer struct {
 
 func (x *DnsServer) Reset() {
 	*x = DnsServer{}
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[7]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +623,7 @@ func (x *DnsServer) String() string {
 func (*DnsServer) ProtoMessage() {}
 
 func (x *DnsServer) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_v1_dns_proto_msgTypes[7]
+	mi := &file_dnsmgr_v1_dns_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +636,7 @@ func (x *DnsServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsServer.ProtoReflect.Descriptor instead.
 func (*DnsServer) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{7}
+	return file_dnsmgr_v1_dns_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DnsServer) GetAddress() string {
@@ -510,9 +651,15 @@ var File_dnsmgr_v1_dns_proto protoreflect.FileDescriptor
 const file_dnsmgr_v1_dns_proto_rawDesc = "" +
 	"\n" +
 	"\x13dnsmgr/v1/dns.proto\x12\tdnsmgr.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x14\n" +
-	"\x12ListServersRequest\"@\n" +
+	"\x12ListServersRequest\"l\n" +
 	"\x13ListServersResponse\x12)\n" +
-	"\x05state\x18\x01 \x01(\v2\x13.dnsmgr.v1.DnsStateR\x05state\"O\n" +
+	"\x05state\x18\x01 \x01(\v2\x13.dnsmgr.v1.DnsStateR\x05state\x12*\n" +
+	"\x05nodes\x18\x02 \x03(\v2\x14.dnsmgr.v1.NodeStateR\x05nodes\"\x92\x01\n" +
+	"\tNodeState\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12#\n" +
+	"\x04role\x18\x02 \x01(\x0e2\x0f.dnsmgr.v1.RoleR\x04role\x12\x1c\n" +
+	"\treachable\x18\x03 \x01(\bR\treachable\x12)\n" +
+	"\x05state\x18\x04 \x01(\v2\x13.dnsmgr.v1.DnsStateR\x05state\"O\n" +
 	"\x11AddServersRequest\x12:\n" +
 	"\aservers\x18\x01 \x03(\v2\x14.dnsmgr.v1.DnsServerB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x03R\aservers\"?\n" +
@@ -535,7 +682,12 @@ const file_dnsmgr_v1_dns_proto_rawDesc = "" +
 	"\vobserved_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"observedAt\"0\n" +
 	"\tDnsServer\x12#\n" +
-	"\aaddress\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x18@p\x01R\aaddress*\x8f\x01\n" +
+	"\aaddress\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x18@p\x01R\aaddress*V\n" +
+	"\x04Role\x12\x14\n" +
+	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fROLE_STANDALONE\x10\x01\x12\x10\n" +
+	"\fROLE_PRIMARY\x10\x02\x12\x11\n" +
+	"\rROLE_FOLLOWER\x10\x03*\x8f\x01\n" +
 	"\n" +
 	"SyncStatus\x12\x1b\n" +
 	"\x17SYNC_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -564,42 +716,47 @@ func file_dnsmgr_v1_dns_proto_rawDescGZIP() []byte {
 	return file_dnsmgr_v1_dns_proto_rawDescData
 }
 
-var file_dnsmgr_v1_dns_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dnsmgr_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_dnsmgr_v1_dns_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_dnsmgr_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_dnsmgr_v1_dns_proto_goTypes = []any{
-	(SyncStatus)(0),               // 0: dnsmgr.v1.SyncStatus
-	(*ListServersRequest)(nil),    // 1: dnsmgr.v1.ListServersRequest
-	(*ListServersResponse)(nil),   // 2: dnsmgr.v1.ListServersResponse
-	(*AddServersRequest)(nil),     // 3: dnsmgr.v1.AddServersRequest
-	(*AddServersResponse)(nil),    // 4: dnsmgr.v1.AddServersResponse
-	(*RemoveServersRequest)(nil),  // 5: dnsmgr.v1.RemoveServersRequest
-	(*RemoveServersResponse)(nil), // 6: dnsmgr.v1.RemoveServersResponse
-	(*DnsState)(nil),              // 7: dnsmgr.v1.DnsState
-	(*DnsServer)(nil),             // 8: dnsmgr.v1.DnsServer
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(Role)(0),                     // 0: dnsmgr.v1.Role
+	(SyncStatus)(0),               // 1: dnsmgr.v1.SyncStatus
+	(*ListServersRequest)(nil),    // 2: dnsmgr.v1.ListServersRequest
+	(*ListServersResponse)(nil),   // 3: dnsmgr.v1.ListServersResponse
+	(*NodeState)(nil),             // 4: dnsmgr.v1.NodeState
+	(*AddServersRequest)(nil),     // 5: dnsmgr.v1.AddServersRequest
+	(*AddServersResponse)(nil),    // 6: dnsmgr.v1.AddServersResponse
+	(*RemoveServersRequest)(nil),  // 7: dnsmgr.v1.RemoveServersRequest
+	(*RemoveServersResponse)(nil), // 8: dnsmgr.v1.RemoveServersResponse
+	(*DnsState)(nil),              // 9: dnsmgr.v1.DnsState
+	(*DnsServer)(nil),             // 10: dnsmgr.v1.DnsServer
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_dnsmgr_v1_dns_proto_depIdxs = []int32{
-	7,  // 0: dnsmgr.v1.ListServersResponse.state:type_name -> dnsmgr.v1.DnsState
-	8,  // 1: dnsmgr.v1.AddServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
-	7,  // 2: dnsmgr.v1.AddServersResponse.state:type_name -> dnsmgr.v1.DnsState
-	8,  // 3: dnsmgr.v1.RemoveServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
-	7,  // 4: dnsmgr.v1.RemoveServersResponse.state:type_name -> dnsmgr.v1.DnsState
-	8,  // 5: dnsmgr.v1.DnsState.desired:type_name -> dnsmgr.v1.DnsServer
-	8,  // 6: dnsmgr.v1.DnsState.applied:type_name -> dnsmgr.v1.DnsServer
-	0,  // 7: dnsmgr.v1.DnsState.status:type_name -> dnsmgr.v1.SyncStatus
-	9,  // 8: dnsmgr.v1.DnsState.last_external_change_at:type_name -> google.protobuf.Timestamp
-	9,  // 9: dnsmgr.v1.DnsState.observed_at:type_name -> google.protobuf.Timestamp
-	1,  // 10: dnsmgr.v1.DnsReadService.ListServers:input_type -> dnsmgr.v1.ListServersRequest
-	3,  // 11: dnsmgr.v1.DnsWriteService.AddServers:input_type -> dnsmgr.v1.AddServersRequest
-	5,  // 12: dnsmgr.v1.DnsWriteService.RemoveServers:input_type -> dnsmgr.v1.RemoveServersRequest
-	2,  // 13: dnsmgr.v1.DnsReadService.ListServers:output_type -> dnsmgr.v1.ListServersResponse
-	4,  // 14: dnsmgr.v1.DnsWriteService.AddServers:output_type -> dnsmgr.v1.AddServersResponse
-	6,  // 15: dnsmgr.v1.DnsWriteService.RemoveServers:output_type -> dnsmgr.v1.RemoveServersResponse
-	13, // [13:16] is the sub-list for method output_type
-	10, // [10:13] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	9,  // 0: dnsmgr.v1.ListServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	4,  // 1: dnsmgr.v1.ListServersResponse.nodes:type_name -> dnsmgr.v1.NodeState
+	0,  // 2: dnsmgr.v1.NodeState.role:type_name -> dnsmgr.v1.Role
+	9,  // 3: dnsmgr.v1.NodeState.state:type_name -> dnsmgr.v1.DnsState
+	10, // 4: dnsmgr.v1.AddServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
+	9,  // 5: dnsmgr.v1.AddServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	10, // 6: dnsmgr.v1.RemoveServersRequest.servers:type_name -> dnsmgr.v1.DnsServer
+	9,  // 7: dnsmgr.v1.RemoveServersResponse.state:type_name -> dnsmgr.v1.DnsState
+	10, // 8: dnsmgr.v1.DnsState.desired:type_name -> dnsmgr.v1.DnsServer
+	10, // 9: dnsmgr.v1.DnsState.applied:type_name -> dnsmgr.v1.DnsServer
+	1,  // 10: dnsmgr.v1.DnsState.status:type_name -> dnsmgr.v1.SyncStatus
+	11, // 11: dnsmgr.v1.DnsState.last_external_change_at:type_name -> google.protobuf.Timestamp
+	11, // 12: dnsmgr.v1.DnsState.observed_at:type_name -> google.protobuf.Timestamp
+	2,  // 13: dnsmgr.v1.DnsReadService.ListServers:input_type -> dnsmgr.v1.ListServersRequest
+	5,  // 14: dnsmgr.v1.DnsWriteService.AddServers:input_type -> dnsmgr.v1.AddServersRequest
+	7,  // 15: dnsmgr.v1.DnsWriteService.RemoveServers:input_type -> dnsmgr.v1.RemoveServersRequest
+	3,  // 16: dnsmgr.v1.DnsReadService.ListServers:output_type -> dnsmgr.v1.ListServersResponse
+	6,  // 17: dnsmgr.v1.DnsWriteService.AddServers:output_type -> dnsmgr.v1.AddServersResponse
+	8,  // 18: dnsmgr.v1.DnsWriteService.RemoveServers:output_type -> dnsmgr.v1.RemoveServersResponse
+	16, // [16:19] is the sub-list for method output_type
+	13, // [13:16] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_dnsmgr_v1_dns_proto_init() }
@@ -612,8 +769,8 @@ func file_dnsmgr_v1_dns_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dnsmgr_v1_dns_proto_rawDesc), len(file_dnsmgr_v1_dns_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   8,
+			NumEnums:      2,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

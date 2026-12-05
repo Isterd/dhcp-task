@@ -10,13 +10,24 @@
     - [DnsState](#dnsmgr-v1-DnsState)
     - [ListServersRequest](#dnsmgr-v1-ListServersRequest)
     - [ListServersResponse](#dnsmgr-v1-ListServersResponse)
+    - [NodeState](#dnsmgr-v1-NodeState)
     - [RemoveServersRequest](#dnsmgr-v1-RemoveServersRequest)
     - [RemoveServersResponse](#dnsmgr-v1-RemoveServersResponse)
   
+    - [Role](#dnsmgr-v1-Role)
     - [SyncStatus](#dnsmgr-v1-SyncStatus)
   
     - [DnsReadService](#dnsmgr-v1-DnsReadService)
     - [DnsWriteService](#dnsmgr-v1-DnsWriteService)
+  
+- [dnsmgr/v1/cluster.proto](#dnsmgr_v1_cluster-proto)
+    - [GetStateRequest](#dnsmgr-v1-GetStateRequest)
+    - [GetStateResponse](#dnsmgr-v1-GetStateResponse)
+    - [PushStateRequest](#dnsmgr-v1-PushStateRequest)
+    - [PushStateResponse](#dnsmgr-v1-PushStateResponse)
+    - [ReplicatedState](#dnsmgr-v1-ReplicatedState)
+  
+    - [ClusterService](#dnsmgr-v1-ClusterService)
   
 - [dnsmgr/v1/error_reason.proto](#dnsmgr_v1_error_reason-proto)
     - [ErrorReason](#dnsmgr-v1-ErrorReason)
@@ -117,7 +128,26 @@ DNS-сервер (строка nameserver в resolv.conf).
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| state | [DnsState](#dnsmgr-v1-DnsState) |  | Текущее состояние DNS на узле. |
+| state | [DnsState](#dnsmgr-v1-DnsState) |  | Текущее состояние DNS на узле, который ответил. |
+| nodes | [NodeState](#dnsmgr-v1-NodeState) | repeated | Все известные узлу узлы кластера, включая его самого, в порядке конфига. Пусто, если узел работает без кластера (role standalone). |
+
+
+
+
+
+
+<a name="dnsmgr-v1-NodeState"></a>
+
+### NodeState
+Состояние одного узла кластера, каким его видит ответивший узел.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| node_id | [string](#string) |  | Идентификатор узла (node_id из его конфига). |
+| role | [Role](#dnsmgr-v1-Role) |  | Роль узла в кластере. |
+| reachable | [bool](#bool) |  | Ответил ли узел на запрос состояния. Для самого ответившего узла — всегда true. |
+| state | [DnsState](#dnsmgr-v1-DnsState) |  | Состояние DNS узла; пусто, если reachable = false. |
 
 
 
@@ -154,6 +184,20 @@ DNS-сервер (строка nameserver в resolv.conf).
 
 
  
+
+
+<a name="dnsmgr-v1-Role"></a>
+
+### Role
+Роль узла в кластере.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| ROLE_UNSPECIFIED | 0 | Не задана; сервер её не возвращает. |
+| ROLE_STANDALONE | 1 | Узел без кластера: пишет сам и ни с кем не синхронизируется. |
+| ROLE_PRIMARY | 2 | Главный: единственный узел кластера, который выполняет запись и рассылает состояние ведомым. |
+| ROLE_FOLLOWER | 3 | Ведомый: пересылает запись главному и принимает его состояние. |
+
 
 
 <a name="dnsmgr-v1-SyncStatus"></a>
@@ -195,8 +239,114 @@ DNS-сервер (строка nameserver в resolv.conf).
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| AddServers | [AddServersRequest](#dnsmgr-v1-AddServersRequest) | [AddServersResponse](#dnsmgr-v1-AddServersResponse) | Добавляет серверы в конец desired в порядке запроса. Ошибки: SERVER_ALREADY_EXISTS, TOO_MANY_SERVERS, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED. |
-| RemoveServers | [RemoveServersRequest](#dnsmgr-v1-RemoveServersRequest) | [RemoveServersResponse](#dnsmgr-v1-RemoveServersResponse) | Удаляет серверы из desired. Ошибки: SERVER_NOT_FOUND, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED. |
+| AddServers | [AddServersRequest](#dnsmgr-v1-AddServersRequest) | [AddServersResponse](#dnsmgr-v1-AddServersResponse) | Добавляет серверы в конец desired в порядке запроса. Ошибки: SERVER_ALREADY_EXISTS, TOO_MANY_SERVERS, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED; в кластере также PRIMARY_UNAVAILABLE и NOT_PRIMARY. На ведомом запрос пересылается главному, и ответ — ответ главного. |
+| RemoveServers | [RemoveServersRequest](#dnsmgr-v1-RemoveServersRequest) | [RemoveServersResponse](#dnsmgr-v1-RemoveServersResponse) | Удаляет серверы из desired. Ошибки: SERVER_NOT_FOUND, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED; в кластере также PRIMARY_UNAVAILABLE и NOT_PRIMARY. На ведомом запрос пересылается главному. |
+
+ 
+
+
+
+<a name="dnsmgr_v1_cluster-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## dnsmgr/v1/cluster.proto
+
+
+
+<a name="dnsmgr-v1-GetStateRequest"></a>
+
+### GetStateRequest
+Запрос GetState.
+
+
+
+
+
+
+<a name="dnsmgr-v1-GetStateResponse"></a>
+
+### GetStateResponse
+Ответ GetState.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| node_id | [string](#string) |  | Идентификатор узла. |
+| role | [Role](#dnsmgr-v1-Role) |  | Роль узла. |
+| state | [ReplicatedState](#dnsmgr-v1-ReplicatedState) |  | Desired узла с поколением. |
+| local | [DnsState](#dnsmgr-v1-DnsState) |  | Статус resolv.conf этого узла. |
+
+
+
+
+
+
+<a name="dnsmgr-v1-PushStateRequest"></a>
+
+### PushStateRequest
+Запрос PushState.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| state | [ReplicatedState](#dnsmgr-v1-ReplicatedState) |  | Состояние главного после записи. |
+
+
+
+
+
+
+<a name="dnsmgr-v1-PushStateResponse"></a>
+
+### PushStateResponse
+Ответ PushState.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| accepted | [bool](#bool) |  | Принято ли состояние; false, если generation не больше локального. |
+| local_generation | [uint64](#uint64) |  | Поколение ведомого после обработки запроса. |
+
+
+
+
+
+
+<a name="dnsmgr-v1-ReplicatedState"></a>
+
+### ReplicatedState
+Desired, как его записал главный.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| generation | [uint64](#uint64) |  | Поколение desired; задаёт порядок: новее то, у чего generation больше. |
+| node_id | [string](#string) |  | Узел, сделавший запись (всегда главный). |
+| updated_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | Когда главный сделал запись. |
+| servers | [string](#string) | repeated | Серверы в порядке опроса. |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+
+<a name="dnsmgr-v1-ClusterService"></a>
+
+### ClusterService
+Внутренний сервис для обмена состоянием между узлами кластера.
+Слушает отдельный адрес cluster.listen. Не предназначен для клиентов:
+dnsctl его не использует.
+
+| Method Name | Request Type | Response Type | Description |
+| ----------- | ------------ | ------------- | ------------|
+| PushState | [PushStateRequest](#dnsmgr-v1-PushStateRequest) | [PushStateResponse](#dnsmgr-v1-PushStateResponse) | Главный отправляет ведомому новое состояние после записи. Ведомый принимает его, только если generation больше своего. Ошибки: NOT_PRIMARY (узел не ведомый), BACKUP_UNAVAILABLE, TOO_MANY_SERVERS, STATE_CORRUPTED. |
+| GetState | [GetStateRequest](#dnsmgr-v1-GetStateRequest) | [GetStateResponse](#dnsmgr-v1-GetStateResponse) | Текущее состояние узла: desired с generation и локальный статус. Других узлов не опрашивает. |
 
  
 
@@ -229,6 +379,8 @@ UPPER_SNAKE_CASE-идентификатор, стабильный и понят�
 | RESOLV_CONF_UNMANAGED | 5 | resolv.conf — симлинк, им управляет другая подсистема. |
 | APPLY_FAILED | 6 | Состояние сохранено, но применить его к resolv.conf не удалось; сервис повторит попытку. ErrorInfo.metadata[&#34;generation&#34;] — номер сохранённой версии. |
 | STATE_CORRUPTED | 7 | Копии состояния разошлись и не удалось их выровнять; запись заблокирована до перезапуска сервиса. |
+| PRIMARY_UNAVAILABLE | 8 | Запись не выполнена: ведомый не смог отправить её главному, или главный после старта ещё не опросил ведомых. Состояние не изменилось. |
+| NOT_PRIMARY | 9 | Запрос невозможен в роли этого узла: состояние прислали узлу, который не ведомый, или запись пришла на межузловой порт ведомого. |
 
 
  

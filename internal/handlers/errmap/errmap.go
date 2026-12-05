@@ -38,6 +38,10 @@ func reasonOf(err error) (codes.Code, dnsmgrv1.ErrorReason, bool) {
 		return codes.FailedPrecondition, dnsmgrv1.ErrorReason_BACKUP_UNAVAILABLE, true
 	case errors.Is(err, dns.ErrResolvConfUnmanaged):
 		return codes.FailedPrecondition, dnsmgrv1.ErrorReason_RESOLV_CONF_UNMANAGED, true
+	case errors.Is(err, dns.ErrPrimaryUnavailable):
+		return codes.Unavailable, dnsmgrv1.ErrorReason_PRIMARY_UNAVAILABLE, true
+	case errors.Is(err, dns.ErrNotPrimary):
+		return codes.FailedPrecondition, dnsmgrv1.ErrorReason_NOT_PRIMARY, true
 	}
 
 	return codes.Unknown, dnsmgrv1.ErrorReason_ERROR_REASON_UNSPECIFIED, false
@@ -55,6 +59,10 @@ func clientMessage(reason dnsmgrv1.ErrorReason, err error) string {
 		return "backup copy unavailable"
 	case dnsmgrv1.ErrorReason_RESOLV_CONF_UNMANAGED:
 		return "resolv.conf is a symlink managed by another subsystem"
+	case dnsmgrv1.ErrorReason_PRIMARY_UNAVAILABLE:
+		return "primary node unavailable, nothing changed"
+	case dnsmgrv1.ErrorReason_NOT_PRIMARY:
+		return "not possible in this node's cluster role"
 	case dnsmgrv1.ErrorReason_SERVER_ALREADY_EXISTS, dnsmgrv1.ErrorReason_SERVER_NOT_FOUND,
 		dnsmgrv1.ErrorReason_TOO_MANY_SERVERS, dnsmgrv1.ErrorReason_ERROR_REASON_UNSPECIFIED:
 	}
@@ -78,7 +86,8 @@ func ToStatus(ctx context.Context, log *slog.Logger, method string, err error) e
 		switch {
 		case code == codes.Internal:
 			level = slog.LevelError
-		case code == codes.FailedPrecondition && reason != dnsmgrv1.ErrorReason_TOO_MANY_SERVERS:
+		case code == codes.Unavailable,
+			code == codes.FailedPrecondition && reason != dnsmgrv1.ErrorReason_TOO_MANY_SERVERS:
 			level = slog.LevelWarn
 		}
 

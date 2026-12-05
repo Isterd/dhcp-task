@@ -13,4 +13,9 @@ var (
 	ErrApply = errors.New("apply to resolv.conf failed")
 	// ErrStateCorrupted blocks writes until restart.
 	ErrStateCorrupted = errors.New("state corrupted")
+	// ErrPrimaryUnavailable: the write was not done, the primary could not
+	// take it (unreachable, or still polling followers after a start).
+	ErrPrimaryUnavailable = errors.New("primary unavailable")
+	// ErrNotPrimary: the request is impossible in this node's role.
+	ErrNotPrimary = errors.New("not possible in this node's role")
 )

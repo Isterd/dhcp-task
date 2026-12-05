@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package dnsmgr.v1;
+
+import "buf/validate/validate.proto";
+import "dnsmgr/v1/dns.proto";
+import "google/protobuf/timestamp.proto";
+
+// Внутренний сервис для обмена состоянием между узлами кластера.
+// Слушает отдельный адрес cluster.listen. Не предназначен для клиентов:
+// dnsctl его не использует.
+service ClusterService {
+  // Главный отправляет ведомому новое состояние после записи. Ведомый
+  // принимает его, только если generation больше своего.
+  // Ошибки: NOT_PRIMARY (узел не ведомый), BACKUP_UNAVAILABLE,
+  // TOO_MANY_SERVERS, STATE_CORRUPTED.
+  rpc PushState(PushStateRequest) returns (PushStateResponse);
+  // Текущее состояние узла: desired с generation и локальный статус.
+  // Других узлов не опрашивает.
+  rpc GetState(GetStateRequest) returns (GetStateResponse);
+}
+
+// Desired, как его записал главный.
+message ReplicatedState {
+  // Поколение desired; задаёт порядок: новее то, у чего generation больше.
+  uint64 generation = 1;
+  // Узел, сделавший запись (всегда главный).
+  string node_id = 2;
+  // Когда главный сделал запись.
+  google.protobuf.Timestamp updated_at = 3;
+  // Серверы в порядке опроса.
+  repeated string servers = 4 [(buf.validate.field).repeated = {
+    max_items: 16
+    items: {
+      string: {ip: true}
+    }
+  }];
+}
+
+// Запрос PushState.
+message PushStateRequest {
+  // Состояние главного после записи.
+  ReplicatedState state = 1 [(buf.validate.field).required = true];
+}
+
+// Ответ PushState.
+message PushStateResponse {
+  // Принято ли состояние; false, если generation не больше локального.
+  bool accepted = 1;
+  // Поколение ведомого после обработки запроса.
+  uint64 local_generation = 2;
+}
+
+// Запрос GetState.
+message GetStateRequest {}
+
+// Ответ GetState.
+message GetStateResponse {
+  // Идентификатор узла.
+  string node_id = 1;
+  // Роль узла.
+  Role role = 2;
+  // Desired узла с поколением.
+  ReplicatedState state = 3;
+  // Статус resolv.conf этого узла.
+  DnsState local = 4;
+}

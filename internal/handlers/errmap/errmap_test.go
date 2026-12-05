@@ -74,6 +74,8 @@ func TestToStatus_reasons(t *testing.T) {
 			generation: "7",
 		},
 		{err: dns.ErrStateCorrupted, code: codes.Internal, reason: dnsmgrv1.ErrorReason_STATE_CORRUPTED},
+		{err: dns.ErrPrimaryUnavailable, code: codes.Unavailable, reason: dnsmgrv1.ErrorReason_PRIMARY_UNAVAILABLE},
+		{err: dns.ErrNotPrimary, code: codes.FailedPrecondition, reason: dnsmgrv1.ErrorReason_NOT_PRIMARY},
 	}
 	for _, tt := range tests {
 		t.Run(tt.reason.String(), func(t *testing.T) {

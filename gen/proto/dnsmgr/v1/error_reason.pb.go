@@ -48,6 +48,12 @@ const (
 	// Копии состояния разошлись и не удалось их выровнять;
 	// запись заблокирована до перезапуска сервиса.
 	ErrorReason_STATE_CORRUPTED ErrorReason = 7
+	// Запись не выполнена: ведомый не смог отправить её главному, или
+	// главный после старта ещё не опросил ведомых. Состояние не изменилось.
+	ErrorReason_PRIMARY_UNAVAILABLE ErrorReason = 8
+	// Запрос невозможен в роли этого узла: состояние прислали узлу, который
+	// не ведомый, или запись пришла на межузловой порт ведомого.
+	ErrorReason_NOT_PRIMARY ErrorReason = 9
 )
 
 // Enum value maps for ErrorReason.
@@ -61,6 +67,8 @@ var (
 		5: "RESOLV_CONF_UNMANAGED",
 		6: "APPLY_FAILED",
 		7: "STATE_CORRUPTED",
+		8: "PRIMARY_UNAVAILABLE",
+		9: "NOT_PRIMARY",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
@@ -71,6 +79,8 @@ var (
 		"RESOLV_CONF_UNMANAGED":    5,
 		"APPLY_FAILED":             6,
 		"STATE_CORRUPTED":          7,
+		"PRIMARY_UNAVAILABLE":      8,
+		"NOT_PRIMARY":              9,
 	}
 )
 
@@ -105,7 +115,7 @@ var File_dnsmgr_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_dnsmgr_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1cdnsmgr/v1/error_reason.proto\x12\tdnsmgr.v1*\xcc\x01\n" +
+	"\x1cdnsmgr/v1/error_reason.proto\x12\tdnsmgr.v1*\xf6\x01\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SERVER_ALREADY_EXISTS\x10\x01\x12\x14\n" +
@@ -114,7 +124,9 @@ const file_dnsmgr_v1_error_reason_proto_rawDesc = "" +
 	"\x12BACKUP_UNAVAILABLE\x10\x04\x12\x19\n" +
 	"\x15RESOLV_CONF_UNMANAGED\x10\x05\x12\x10\n" +
 	"\fAPPLY_FAILED\x10\x06\x12\x13\n" +
-	"\x0fSTATE_CORRUPTED\x10\aB\x9c\x01\n" +
+	"\x0fSTATE_CORRUPTED\x10\a\x12\x17\n" +
+	"\x13PRIMARY_UNAVAILABLE\x10\b\x12\x0f\n" +
+	"\vNOT_PRIMARY\x10\tB\x9c\x01\n" +
 	"\rcom.dnsmgr.v1B\x10ErrorReasonProtoP\x01Z4github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1;dnsmgrv1\xa2\x02\x03DXX\xaa\x02\tDnsmgr.V1\xca\x02\tDnsmgr\\V1\xe2\x02\x15Dnsmgr\\V1\\GPBMetadata\xea\x02\n" +
 	"Dnsmgr::V1b\x06proto3"
 

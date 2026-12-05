@@ -145,11 +145,14 @@ const (
 type DnsWriteServiceClient interface {
 	// Добавляет серверы в конец desired в порядке запроса.
 	// Ошибки: SERVER_ALREADY_EXISTS, TOO_MANY_SERVERS, BACKUP_UNAVAILABLE,
-	// RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED.
+	// RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED; в кластере также
+	// PRIMARY_UNAVAILABLE и NOT_PRIMARY. На ведомом запрос пересылается
+	// главному, и ответ — ответ главного.
 	AddServers(ctx context.Context, in *AddServersRequest, opts ...grpc.CallOption) (*AddServersResponse, error)
 	// Удаляет серверы из desired.
 	// Ошибки: SERVER_NOT_FOUND, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED,
-	// APPLY_FAILED, STATE_CORRUPTED.
+	// APPLY_FAILED, STATE_CORRUPTED; в кластере также PRIMARY_UNAVAILABLE
+	// и NOT_PRIMARY. На ведомом запрос пересылается главному.
 	RemoveServers(ctx context.Context, in *RemoveServersRequest, opts ...grpc.CallOption) (*RemoveServersResponse, error)
 }
 
@@ -191,11 +194,14 @@ func (c *dnsWriteServiceClient) RemoveServers(ctx context.Context, in *RemoveSer
 type DnsWriteServiceServer interface {
 	// Добавляет серверы в конец desired в порядке запроса.
 	// Ошибки: SERVER_ALREADY_EXISTS, TOO_MANY_SERVERS, BACKUP_UNAVAILABLE,
-	// RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED.
+	// RESOLV_CONF_UNMANAGED, APPLY_FAILED, STATE_CORRUPTED; в кластере также
+	// PRIMARY_UNAVAILABLE и NOT_PRIMARY. На ведомом запрос пересылается
+	// главному, и ответ — ответ главного.
 	AddServers(context.Context, *AddServersRequest) (*AddServersResponse, error)
 	// Удаляет серверы из desired.
 	// Ошибки: SERVER_NOT_FOUND, BACKUP_UNAVAILABLE, RESOLV_CONF_UNMANAGED,
-	// APPLY_FAILED, STATE_CORRUPTED.
+	// APPLY_FAILED, STATE_CORRUPTED; в кластере также PRIMARY_UNAVAILABLE
+	// и NOT_PRIMARY. На ведомом запрос пересылается главному.
 	RemoveServers(context.Context, *RemoveServersRequest) (*RemoveServersResponse, error)
 	mustEmbedUnimplementedDnsWriteServiceServer()
 }
