@@ -355,3 +355,26 @@ func TestCluster_bothPrimary(t *testing.T) {
 	})
 	assert.Equal(t, "NOT_PRIMARY", reason(err))
 }
+
+// bootstrap_from_resolv_conf: the follower ignores it, the primary imports
+// its own file after the poll, and the follower then takes that.
+func TestCluster_bootstrapByRole(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.a.BootstrapFromResolvConf = true
+	p.b.BootstrapFromResolvConf = true
+	require.NoError(t, os.WriteFile(p.b.GetResolvConfPath(), []byte("nameserver 192.0.2.9\n"), 0o600))
+
+	b := startApp(t, p.b)
+	assert.Zero(t, generation(t, b), "a follower never makes its own generation")
+
+	a := startApp(t, p.a)
+	waitWritable(t, a)
+
+	st := list(t, a).GetState()
+	assert.Equal(t, uint64(1), st.GetGeneration())
+	assert.Equal(t, "192.0.2.53", st.GetDesired()[0].GetAddress())
+
+	require.Eventually(t, func() bool { return tryList(t, b).GetState().GetGeneration() == 1 }, eventually, tick)
+	assert.Equal(t, "nameserver 192.0.2.53\n", readFile(t, p.b.GetResolvConfPath()))
+}
