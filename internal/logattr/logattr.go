@@ -11,4 +11,5 @@ const (
 	Status     = "status"
 	Reason     = "reason"
 	Files      = "files"
+	Node       = "node"
 )

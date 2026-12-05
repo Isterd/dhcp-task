@@ -30,5 +30,7 @@ type ResolvFile interface {
 
 type Store interface {
 	Save(ctx context.Context, cur State, servers []netip.Addr) (State, error)
+	// Commit writes next as is, keeping its generation.
+	Commit(ctx context.Context, cur, next State) (State, error)
 	HealBackup(ctx context.Context, cur State) error
 }

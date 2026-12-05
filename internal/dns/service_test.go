@@ -3,6 +3,7 @@ package dns_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -60,9 +61,10 @@ func (c *calls) get() []string {
 }
 
 type fakeStore struct {
-	calls   *calls
-	onSave  func(cur dns.State, servers []netip.Addr) (dns.State, error)
-	healErr error
+	calls    *calls
+	onSave   func(cur dns.State, servers []netip.Addr) (dns.State, error)
+	onCommit func(cur, next dns.State) (dns.State, error)
+	healErr  error
 }
 
 func (f *fakeStore) Save(
@@ -77,6 +79,16 @@ func (f *fakeStore) Save(
 	}
 
 	return dns.State{Servers: slices.Clone(servers), Generation: cur.Generation + 1}, nil
+}
+
+func (f *fakeStore) Commit(_ context.Context, cur, next dns.State) (dns.State, error) {
+	f.calls.add("commit")
+
+	if f.onCommit != nil {
+		return f.onCommit(cur, next)
+	}
+
+	return next, nil
 }
 
 func (f *fakeStore) HealBackup(context.Context, dns.State) error { return f.healErr }
@@ -1020,4 +1032,130 @@ func TestService_Reapply_removeAllPending(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, e.read(t))
 	assert.Equal(t, dns.StatusInSync, o.Status)
+}
+
+func TestService_Adopt(t *testing.T) {
+	t.Parallel()
+
+	const file = "search corp\nnameserver " + srv1 + "\n"
+
+	remote := dns.State{Generation: 5, Servers: addrs(srv2, srv3), NodeID: "ctrl-a"}
+
+	t.Run("newer", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, file)
+		s := e.service(gen(2, srv1))
+
+		o, err := s.Adopt(t.Context(), remote)
+
+		require.NoError(t, err)
+		assert.Equal(t, remote, o.Desired, "generation and node come from the primary")
+		assert.Equal(t, dns.StatusInSync, o.Status)
+		assert.Equal(t, "search corp\nnameserver "+srv2+"\nnameserver "+srv3+"\n", e.read(t))
+		assert.Equal(t, []string{opRead, "commit", opRead, "apply", opRead}, e.calls.get())
+	})
+
+	refused := []struct {
+		name  string
+		state dns.State
+		want  error
+	}{
+		{name: "older", state: gen(4, srv2), want: dns.ErrNotNewer},
+		{name: "same", state: gen(5, srv2, srv3), want: dns.ErrNotNewer},
+		{name: "same_generation_conflict", state: gen(5, srv1), want: dns.ErrStateConflict},
+		{name: "too_many_servers", state: gen(6, srv1, srv2, srv3, "10.0.0.4"), want: dns.ErrTooManyServers},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, file)
+			s := e.service(gen(5, srv2, srv3))
+
+			_, err := s.Adopt(t.Context(), tt.state)
+
+			require.ErrorIs(t, err, tt.want)
+			assert.Empty(t, e.calls.get(), "a refused state touches nothing")
+			assert.Equal(t, uint64(5), s.Generation())
+			assert.Equal(t, file, e.read(t))
+		})
+	}
+
+	t.Run("backup_unavailable", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, file)
+		e.store.onCommit = func(cur, _ dns.State) (dns.State, error) {
+			return cur, fmt.Errorf("write backup: %w", dns.ErrBackupUnavailable)
+		}
+		s := e.service(gen(2, srv1))
+
+		_, err := s.Adopt(t.Context(), remote)
+
+		require.ErrorIs(t, err, dns.ErrBackupUnavailable)
+		assert.Equal(t, uint64(2), s.Generation(), "a follower never makes a generation of its own")
+		assert.Equal(t, file, e.read(t))
+	})
+
+	t.Run("apply_failed", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, file)
+		e.file.applyErr = errInjected
+		s := e.service(gen(2, srv1))
+
+		o, err := s.Adopt(t.Context(), remote)
+
+		require.ErrorIs(t, err, dns.ErrApply)
+		assert.Equal(t, uint64(5), o.Desired.Generation, "committed despite the failed apply")
+		assert.Equal(t, dns.StatusDrifted, o.Status)
+	})
+
+	t.Run("unmanaged", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, "")
+		require.NoError(t, os.Symlink("target", e.path))
+		s := e.service(gen(2, srv1))
+
+		o, err := s.Adopt(t.Context(), remote)
+
+		require.NoError(t, err)
+		assert.Equal(t, uint64(5), o.Desired.Generation)
+		assert.Equal(t, dns.StatusUnmanaged, o.Status)
+	})
+
+	t.Run("corrupted", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, file)
+		e.store.onSave = func(dns.State, []netip.Addr) (dns.State, error) {
+			return dns.State{}, dns.ErrStateCorrupted
+		}
+		s := e.service(gen(2, srv1))
+		_, err := s.Add(t.Context(), []string{srv2})
+		require.ErrorIs(t, err, dns.ErrStateCorrupted)
+
+		_, err = s.Adopt(t.Context(), remote)
+
+		require.ErrorIs(t, err, dns.ErrStateCorrupted)
+	})
+}
+
+// A held primary refuses writes and reports it to the health check, but
+// still adopts a newer state from a follower.
+func TestService_holdWrites(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "nameserver "+srv1+"\n")
+	e.cfg.HoldWrites = true
+	s := e.service(gen(2, srv1))
+
+	_, err := s.Add(t.Context(), []string{srv2})
+	require.ErrorIs(t, err, dns.ErrPrimaryUnavailable)
+	require.ErrorIs(t, s.CheckWrites(t.Context()), dns.ErrPrimaryUnavailable)
+
+	_, err = s.Adopt(t.Context(), gen(3, srv3))
+	require.NoError(t, err)
+
+	s.ReleaseWrites()
+
+	require.NoError(t, s.CheckWrites(t.Context()))
+	o, err := s.Add(t.Context(), []string{srv2})
+	require.NoError(t, err)
+	assert.Equal(t, uint64(4), o.Desired.Generation)
 }

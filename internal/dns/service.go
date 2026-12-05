@@ -33,6 +33,9 @@ func (e *ApplyError) Unwrap() []error { return []error{ErrApply, e.Err} }
 type Config struct {
 	MaxServers     int
 	BackupRequired bool
+	// HoldWrites refuses writes until ReleaseWrites: a cluster primary first
+	// takes any newer state from its followers.
+	HoldWrites bool
 }
 
 // Service owns desired state and resolv.conf. Writes are serialized by mu,
@@ -54,6 +57,7 @@ type Service struct {
 	applyPending bool
 	applyErr     string
 	corrupted    bool
+	holding      bool
 }
 
 func New(
@@ -64,7 +68,57 @@ func New(
 	now func() time.Time,
 	log *slog.Logger,
 ) *Service {
-	return &Service{cfg: cfg, state: state.Clone(), store: store, file: file, now: now, log: log}
+	return &Service{
+		cfg:     cfg,
+		state:   state.Clone(),
+		store:   store,
+		file:    file,
+		now:     now,
+		log:     log,
+		holding: cfg.HoldWrites,
+	}
+}
+
+func (s *Service) Generation() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.state.Generation
+}
+
+// ReleaseWrites opens writes held by Config.HoldWrites.
+func (s *Service) ReleaseWrites() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.holding = false
+}
+
+// Adopt stores a state written by the primary: it keeps the primary's
+// generation instead of incrementing, and refuses anything not newer.
+// A symlinked resolv.conf does not stop the commit: the state is kept and
+// the file is left to its owner.
+func (s *Service) Adopt(ctx context.Context, st State) (Observation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.adoptable(st); err != nil {
+		return Observation{}, err
+	}
+
+	snap, err := s.file.Read(ctx)
+	if err == nil {
+		s.record(snap)
+	}
+
+	o, err := s.commitLocked(ctx, func(ctx context.Context, cur State) (State, error) {
+		return s.store.Commit(ctx, cur, st)
+	})
+	if errors.Is(err, ErrApply) && errors.Is(err, ErrResolvConfUnmanaged) {
+		return o, nil
+	}
+
+	return o, err
 }
 
 // List reads resolv.conf without holding the write lock.
@@ -157,6 +211,10 @@ func (s *Service) CheckWrites(ctx context.Context) error {
 
 	if s.corrupted {
 		return ErrStateCorrupted
+	}
+
+	if s.holding {
+		return fmt.Errorf("primary is syncing with followers: %w", ErrPrimaryUnavailable)
 	}
 
 	err := s.store.HealBackup(ctx, s.state)
@@ -364,10 +422,51 @@ func (s *Service) commitLocked(
 	return s.observeLocked(ctx), nil
 }
 
+func (s *Service) adoptable(st State) error {
+	cur := s.state
+
+	switch {
+	case s.corrupted:
+		return ErrStateCorrupted
+	case st.Generation < cur.Generation,
+		st.Generation == cur.Generation && slices.Equal(st.Servers, cur.Servers):
+		return fmt.Errorf("generation %d, this node has %d: %w", st.Generation, cur.Generation, ErrNotNewer)
+	case st.Generation == cur.Generation:
+		s.log.Error(
+			"state conflicts with this node's at the same generation",
+			logattr.Generation, cur.Generation,
+			"theirs", list(st.Servers),
+			"ours", list(cur.Servers),
+			logattr.Node, st.NodeID,
+		)
+
+		return fmt.Errorf("generation %d: %w", st.Generation, ErrStateConflict)
+	case len(st.Servers) > s.cfg.MaxServers:
+		return fmt.Errorf(
+			"%d servers, max %d: %w",
+			len(st.Servers),
+			s.cfg.MaxServers,
+			ErrTooManyServers,
+		)
+	}
+
+	for i, a := range st.Servers {
+		if _, reason, ok := ParseServer(a.String()); !ok {
+			return &InvalidServerError{Index: i, Value: a.String(), Reason: reason}
+		}
+	}
+
+	return nil
+}
+
 // prepare runs the checks that need no I/O.
 func (s *Service) prepare(raw []string, mutate mutation) ([]netip.Addr, error) {
 	if s.corrupted {
 		return nil, ErrStateCorrupted
+	}
+
+	if s.holding {
+		return nil, fmt.Errorf("primary is syncing with followers: %w", ErrPrimaryUnavailable)
 	}
 
 	if len(raw) == 0 {

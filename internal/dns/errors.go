@@ -18,4 +18,9 @@ var (
 	ErrPrimaryUnavailable = errors.New("primary unavailable")
 	// ErrNotPrimary: the request is impossible in this node's role.
 	ErrNotPrimary = errors.New("not possible in this node's role")
+	// ErrNotNewer: an adopted state is not newer than this node's.
+	ErrNotNewer = errors.New("state is not newer")
+	// ErrStateConflict: an adopted state has this node's generation but
+	// other servers; with one primary this means a misconfigured cluster.
+	ErrStateConflict = errors.New("same generation, different servers")
 )
