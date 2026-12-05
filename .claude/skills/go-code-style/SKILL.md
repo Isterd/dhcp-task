@@ -15,16 +15,19 @@ When an external or vendored skill (for example `golang-grpc`) disagrees with th
 
 | Area | Package | May import |
 |---|---|---|
-| Domain: `Server`, `State`, domain errors, use cases `List/Add/Remove` | `internal/dns` | stdlib only (+ small interfaces it declares itself) |
+| Domain: `Server`, `State`, domain errors, use cases `List/Add/Remove/Adopt` | `internal/dns` | stdlib, `internal/logattr` (+ small interfaces it declares itself) |
 | resolv.conf parse/render (pure, no I/O) | `internal/resolvconf` | stdlib |
 | Atomic file writes | `internal/fsutil/atomicwrite` | stdlib |
-| resolv.conf I/O: `Lstat`, read, fingerprint, apply with `apply_mode`; implements `dns.ResolvFile` | `internal/resolvfile` | stdlib, `atomicwrite`, `internal/dns`, `resolvconf` |
+| resolv.conf I/O: `Lstat`, read, fingerprint, apply with `apply_mode`; implements `dns.ResolvFile` | `internal/resolvfile` | stdlib, `atomicwrite`, `internal/dns`, `resolvconf`, `internal/logattr` |
 | State store: primary + backup, checksum, generation | `internal/storage` | `internal/dns`, `atomicwrite` |
 | Filesystem watch, debounce, rescan | `internal/watcher` | stdlib, `fsnotify` |
 | Drift detection and policy | `internal/reconciler` | `internal/dns`, `internal/resolvconf` |
+| Cluster: push after a write, follower catch-up, primary startup poll; peers as the `Peer` interface in domain types | `internal/cluster` | stdlib, `internal/dns`, `internal/logattr` |
+| Shared log attribute keys | `internal/logattr` | nothing |
 | gRPC handlers, `dns.Observation` ↔ proto | `internal/handlers/dns` | `gen/`, `internal/dns`, `handlers/errmap` |
 | The single domain → gRPC error mapping | `internal/handlers/errmap` | `gen/`, `internal/dns` |
 | gRPC health (read/write serving) | `internal/handlers/health` | `gen/` |
+| `ClusterService`, gRPC clients to peers (`cluster.Peer`), write forwarder | `internal/handlers/cluster` | `gen/`, `internal/dns`, `internal/cluster`, `handlers/{dns,errmap}` |
 | Flags, logger, signals, exit codes | `cmd/dnsmgrd/internal/cli` | `gen/config`, `cmd/dnsmgrd/internal/{config,app}` |
 | Config loading, embedded defaults | `cmd/dnsmgrd/internal/config` | `gen/config` |
 | Wiring and lifecycle: `New`, `Run`, `init*` | `cmd/dnsmgrd/internal/app` | everything above |

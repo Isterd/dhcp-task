@@ -93,7 +93,7 @@ Required. Exactly one, from this list:
 | `grpc` | `internal/handlers/...` (gRPC handlers, error mapping, health) |
 | `server` | `cmd/dnsmgrd/...` (cli, app wiring, gRPC server assembly), systemd unit |
 | `client` | `client/` (`dnsctl`) |
-| `cluster` | two-node replication (later stage) |
+| `cluster` | `internal/cluster` (two-node replication, spec 0002) |
 | `build` | Makefile, `go.mod` |
 | `ci` | `.github/` |
 | `lint` | `.golangci.yml`, lint fixes across packages |

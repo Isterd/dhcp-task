@@ -6,8 +6,8 @@ Service that manages the DNS servers (the `nameserver` entries of `/etc/resolv.c
 - CLI: `dnsctl` — a separate utility in `client/`.
 - Operations: list, add, remove.
 
-The behaviour is defined by the spec — **source of truth**, requirements numbered `REQ-N`:
-`docs/specs/0001-dns-management/README.md` (created in stage 1).
+The behaviour is defined by the specs — **source of truth**, requirements numbered `REQ-N` per spec:
+`docs/specs/0001-dns-management/README.md` (one node), `docs/specs/0002-cluster/README.md` (two-node cluster).
 
 ## Invariants — never break these
 
@@ -27,7 +27,7 @@ The behaviour is defined by the spec — **source of truth**, requirements numbe
 ```
 cmd/dnsmgrd/            server: main → internal/cli (cobra, signals) → internal/config (embedded defaults + file) → internal/app (the only place deps are assembled) → internal/grpc (listeners, server, interceptors)
 client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclient (typed gRPC client)
-api/proto/              buf v2 module: dnsmgr/v1/dns.proto (API); go:generate in generate.go
+api/proto/              buf v2 module: dnsmgr/v1/{dns,error_reason,cluster}.proto (API); go:generate in generate.go
 config/proto/           buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config
 gen/                    generated code (gen/proto, gen/config) — committed, never edited by hand
 docs/gen/               generated API and config reference (protoc-gen-doc) — committed, never edited by hand
@@ -38,8 +38,9 @@ internal/resolvfile/    resolv.conf I/O, implements dns.ResolvFile: read + parse
 internal/storage/       state store: primary + backup, checksum, generation, recovery
 internal/watcher/       fsnotify on the parent dir, debounce, periodic rescan (+ watchertest helper)
 internal/reconciler/    external-change detection, drift policy report|enforce, backoff
+internal/cluster/       spec 0002: Replicator (push after a write), Follower (catch-up), Startup (primary polls followers); Peer interface
 internal/logattr/       shared log attribute keys
-internal/handlers/      dns/ (dns.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/
+internal/handlers/      dns/ (dns.go, convert.go), errmap/ (the single domain→gRPC error mapping), health/, cluster/ (ClusterService, peer clients, forwarder)
 configs/ systemd/
 docs/                   pillars (index, build, execution, architecture, configuration, cli, failure-scenarios, ai-process), c4/, gen/, specs/
 ```
