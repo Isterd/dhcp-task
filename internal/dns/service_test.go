@@ -1064,6 +1064,8 @@ func TestService_Adopt(t *testing.T) {
 		{name: "same", state: gen(5, srv2, srv3), want: dns.ErrNotNewer},
 		{name: "same_generation_conflict", state: gen(5, srv1), want: dns.ErrStateConflict},
 		{name: "too_many_servers", state: gen(6, srv1, srv2, srv3, "10.0.0.4"), want: dns.ErrTooManyServers},
+		{name: "duplicate_server", state: gen(6, srv1, srv1)},
+		{name: "invalid_server", state: dns.State{Generation: 6, Servers: []netip.Addr{{}}}},
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1073,7 +1075,13 @@ func TestService_Adopt(t *testing.T) {
 
 			_, err := s.Adopt(t.Context(), tt.state)
 
-			require.ErrorIs(t, err, tt.want)
+			if tt.want == nil {
+				var inv *dns.InvalidServerError
+				require.ErrorAs(t, err, &inv)
+			} else {
+				require.ErrorIs(t, err, tt.want)
+			}
+
 			assert.Empty(t, e.calls.get(), "a refused state touches nothing")
 			assert.Equal(t, uint64(5), s.Generation())
 			assert.Equal(t, file, e.read(t))
@@ -1108,18 +1116,26 @@ func TestService_Adopt(t *testing.T) {
 		assert.Equal(t, dns.StatusDrifted, o.Status)
 	})
 
-	t.Run("unmanaged", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t, "")
-		require.NoError(t, os.Symlink("target", e.path))
-		s := e.service(gen(2, srv1))
+	for _, target := range []string{"target", "missing-target"} {
+		t.Run("unmanaged_"+target, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, "")
 
-		o, err := s.Adopt(t.Context(), remote)
+			if target == "target" {
+				require.NoError(t, os.WriteFile(filepath.Join(e.dir, target), []byte(file), 0o600))
+			}
 
-		require.NoError(t, err)
-		assert.Equal(t, uint64(5), o.Desired.Generation)
-		assert.Equal(t, dns.StatusUnmanaged, o.Status)
-	})
+			require.NoError(t, os.Symlink(target, e.path))
+			s := e.service(gen(2, srv1))
+
+			o, err := s.Adopt(t.Context(), remote)
+
+			require.NoError(t, err)
+			assert.Equal(t, uint64(5), o.Desired.Generation)
+			assert.Equal(t, dns.StatusUnmanaged, o.Status)
+			assert.False(t, o.ApplyPending, "nothing to retry in a file that is not ours")
+		})
+	}
 
 	t.Run("corrupted", func(t *testing.T) {
 		t.Parallel()

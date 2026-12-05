@@ -114,7 +114,12 @@ func (s *Service) Adopt(ctx context.Context, st State) (Observation, error) {
 	o, err := s.commitLocked(ctx, func(ctx context.Context, cur State) (State, error) {
 		return s.store.Commit(ctx, cur, st)
 	})
-	if errors.Is(err, ErrApply) && errors.Is(err, ErrResolvConfUnmanaged) {
+	if errors.Is(err, ErrApply) && o.Status == StatusUnmanaged {
+		// The file belongs to another subsystem: nothing to retry.
+		s.applyPending = false
+		s.applyErr = ""
+		o.ApplyPending = false
+
 		return o, nil
 	}
 
@@ -453,6 +458,10 @@ func (s *Service) adoptable(st State) error {
 	for i, a := range st.Servers {
 		if _, reason, ok := ParseServer(a.String()); !ok {
 			return &InvalidServerError{Index: i, Value: a.String(), Reason: reason}
+		}
+
+		if slices.Contains(st.Servers[:i], a) {
+			return &InvalidServerError{Index: i, Value: a.String(), Reason: "repeated in the state"}
 		}
 	}
 
