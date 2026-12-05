@@ -228,6 +228,17 @@ func TestClusterHandler_PushState(t *testing.T) {
 		_, err := push(t, node(svc, cluster.RoleFollower, nil), state(5, srv1))
 
 		assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+		assert.Equal(t, "BACKUP_UNAVAILABLE", reason(err))
+	})
+
+	t.Run("corrupted", func(t *testing.T) {
+		t.Parallel()
+		svc := &replica{st: state(2), adoptErr: dns.ErrStateCorrupted}
+
+		_, err := push(t, node(svc, cluster.RoleFollower, nil), state(5, srv1))
+
+		assert.Equal(t, codes.Internal, status.Code(err))
+		assert.Equal(t, "STATE_CORRUPTED", reason(err))
 	})
 
 	t.Run("on_primary", func(t *testing.T) {
