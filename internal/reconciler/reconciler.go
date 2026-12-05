@@ -289,9 +289,13 @@ func (l *loop) checkWrites(ctx context.Context) {
 
 	serving := err == nil
 	if l.serving == nil || *l.serving != serving {
-		if serving {
+		switch {
+		case serving:
 			l.r.log.Info("writes accepted")
-		} else {
+		case errors.Is(err, dns.ErrPrimaryUnavailable):
+			// A cluster primary polling its followers: the normal start.
+			l.r.log.Info("writes not accepted yet", logattr.Err, err)
+		default:
 			l.r.log.Warn("writes not accepted", logattr.Err, err)
 		}
 	}
