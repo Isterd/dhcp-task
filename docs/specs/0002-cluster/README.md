@@ -152,7 +152,9 @@
 
 ### Компоненты и данные
 
-Диаграмма — [c2-container-cluster](diagrams/c2-container-cluster.puml).
+![Кластер из двух узлов](diagrams/c2-container-cluster.svg)
+
+Исходник: [c2-container-cluster.puml](diagrams/c2-container-cluster.puml)
 
 ```
 internal/dns/service.go        + Adopt, флаг «идёт стартовый опрос»
@@ -263,7 +265,7 @@ func (s *Service) Adopt(ctx context.Context, st State) (Observation, error)
 3. Если закоммичено (`err == nil` или `errors.Is(err, dns.ErrApply)`), обёртка записи на главном берёт снимок закоммиченного состояния и вызывает `Replicator.Push` вне мьютекса сервиса. Ответ клиенту — после рассылки.
 4. Ведомый не ответил или ответил ошибкой → `Warn` «follower did not take the state» с `node_id`. Ответ `accepted: false` с `local_generation` больше **текущего** `generation` главного → `Error` «follower is ahead of primary». С отправленным `generation` не сравнивается: при двух записях подряд push может прийти позже следующего.
 
-На ведомом ([seq-write-on-follower](diagrams/seq-write-on-follower.puml)):
+На ведомом (диаграмма «Запись на ведомом» в разделе «Диаграммы»):
 1. `WriteService` ведомого вызывает forwarder: тот же интерфейс из промпта, proto на входе и выходе, без перевода в доменные типы.
 2. Forwarder зовёт главного с дедлайном клиента. Ответ главного (`DnsState` главного или его gRPC-статус) возвращается клиенту как есть: `errmap.ToStatus` пропускает ошибки, которые уже несут gRPC-статус, без повторного маппинга. Соединение не установлено → `PRIMARY_UNAVAILABLE`.
 
@@ -271,8 +273,8 @@ func (s *Service) Adopt(ctx context.Context, st State) (Observation, error)
 
 ### Догонялка и старт
 
-- Ведомый ([seq-follower-catch-up](diagrams/seq-follower-catch-up.puml)): горутина `Follower.Run` в errgroup приложения; сразу и раз в `sync_interval` — `GetState` главного, затем `Adopt`. `ErrNotNewer` при равном `generation` — норма, не логируется; меньший `generation` у главного — `Error` «primary is behind follower»; недоступный главный — `Debug`.
-- Главный ([seq-primary-startup](diagrams/seq-primary-startup.puml)): `dns.Service` создаётся с флагом «идёт стартовый опрос». Горутина `Startup.Run` в errgroup приложения стартует после listeners, опрашивает ведомых, при необходимости делает `Adopt` и снимает флаг. Отмена ctx флаг не снимает.
+- Ведомый (диаграмма «Догонялка ведомого»): горутина `Follower.Run` в errgroup приложения; сразу и раз в `sync_interval` — `GetState` главного, затем `Adopt`. `ErrNotNewer` при равном `generation` — норма, не логируется; меньший `generation` у главного — `Error` «primary is behind follower»; недоступный главный — `Debug`.
+- Главный (диаграмма «Старт главного»): `dns.Service` создаётся с флагом «идёт стартовый опрос». Горутина `Startup.Run` в errgroup приложения стартует после listeners, опрашивает ведомых, при необходимости делает `Adopt` и снимает флаг. Отмена ctx флаг не снимает.
 - Bootstrap: на главном `bootstrap_from_resolv_conf` выполняется после стартового опроса и только если ни один ведомый не ответил с `generation > 0`. На ведомом флаг игнорируется с `Warn`: импорт создал бы свой `generation = 1` (решение 4).
 
 ### Write health
@@ -355,10 +357,21 @@ cluster:
 
 ## Диаграммы
 
-- [c2-container-cluster](diagrams/c2-container-cluster.puml) — два узла и связи между ними;
-- [seq-write-on-follower](diagrams/seq-write-on-follower.puml) — пересылка главному и рассылка;
-- [seq-follower-catch-up](diagrams/seq-follower-catch-up.puml) — догонялка ведомого;
-- [seq-primary-startup](diagrams/seq-primary-startup.puml) — главный забирает более новое состояние у ведомого.
+![Кластер из двух узлов](diagrams/c2-container-cluster.svg)
+
+Исходник: [c2-container-cluster.puml](diagrams/c2-container-cluster.puml)
+
+![Запись на ведомом](diagrams/seq-write-on-follower.svg)
+
+Исходник: [seq-write-on-follower.puml](diagrams/seq-write-on-follower.puml)
+
+![Догонялка ведомого](diagrams/seq-follower-catch-up.svg)
+
+Исходник: [seq-follower-catch-up.puml](diagrams/seq-follower-catch-up.puml)
+
+![Старт главного](diagrams/seq-primary-startup.svg)
+
+Исходник: [seq-primary-startup.puml](diagrams/seq-primary-startup.puml)
 
 ## Ограничения
 

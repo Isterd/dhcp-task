@@ -23,7 +23,9 @@
 - A3. Каталог `resolv.conf` существует на старте сервиса.
 - A4. Резолвер — glibc: `MAXNS = 3`, автоматическая перечитка изменённого файла (скилл `resolv-conf` §1).
 
-![](diagrams/c1-context.svg)
+![C1 — контекст](diagrams/c1-context.svg)
+
+Исходник: [c1-context.puml](diagrams/c1-context.puml)
 
 ## Терминология
 
@@ -199,7 +201,9 @@ Systemd-юнит стартует и при отсутствующем ката�
 8. **systemd: `WantsMountsFor=<backup_dir>` и `ReadWritePaths=-<backup_dir>`, а не `RequiresMountsFor=`.** Важнее стартовать без backup: чтение работает, запись честно отклоняется с `BACKUP_UNAVAILABLE`, health показывает `NOT_SERVING`. `RequiresMountsFor=` (как и `ReadWritePaths=` без `-` на несуществующий путь) не дал бы стартовать вовсе, и оператор потерял бы даже `list`. С `ProtectSystem=strict` пространство имён сервиса — slave, поэтому монтирование, сделанное после старта, видно сервису (Q6).
 9. **Интерсепторы (protovalidate, recovery, logging) пишем сами**, без `go-grpc-middleware`: это три коротких функции, отдельный модуль ради них не нужен.
 
-![](diagrams/c2-container.svg)
+![C2 — контейнеры](diagrams/c2-container.svg)
+
+Исходник: [c2-container.puml](diagrams/c2-container.puml)
 
 ## Описание
 
@@ -276,7 +280,9 @@ message RemoveServersResponse { DnsState state = 1; }
 9. `ourHash = seenHash = sha256(записанных байт)`, `applyPending = false`.
 10. Ответ: итоговое состояние, вычисленное как в «Потоке чтения».
 
-![](diagrams/seq-write.svg)
+![Поток записи](diagrams/seq-write.svg)
+
+Исходник: [seq-write.puml](diagrams/seq-write.puml)
 
 ### Поток чтения
 
@@ -308,9 +314,13 @@ message RemoveServersResponse { DnsState state = 1; }
    - `report` → только лог.
 4. Старт: первое `Observe` принимает текущее содержимое как `seenHash`. `IN_SYNC` → `ourHash = seenHash`. `DRIFTED` при `generation > 0` → `Warn` «дрейф на старте», `last_external_change_at` не заполняется (время неизвестно), и desired применяется **один раз при любой политике** (Q7): так доводится apply, оборванный падением между persist и apply. Дальше — по политике. `UNMANAGED` и `generation = 0` на старте файл не трогают.
 
-![](diagrams/seq-drift.svg)
+![Внешнее изменение](diagrams/seq-drift.svg)
 
-![](diagrams/state.svg)
+Исходник: [seq-drift.puml](diagrams/seq-drift.puml)
+
+![Статус синхронизации](diagrams/state.svg)
+
+Исходник: [state.puml](diagrams/state.puml)
 
 ### Ошибки и коды
 

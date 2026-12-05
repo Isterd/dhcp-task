@@ -6,7 +6,7 @@ title Статус синхронизации (вычисляется на ка�
 [*] --> UNMANAGED : старт, путь — симлинк
 UNKNOWN --> IN_SYNC : desired задан,\napplied == desired
 UNKNOWN --> DRIFTED : desired задан,\napplied != desired
-IN_SYNC --> DRIFTED : внешнее изменение nameserver,\n> 3 строк, мусорная строка,\napply упал
+IN_SYNC --> DRIFTED : внешнее изменение nameserver,\nбольше трёх строк, мусорная строка,\napply упал
 IN_SYNC --> IN_SYNC : внешнее изменение без\nизменения nameserver (no-dns)
 DRIFTED --> IN_SYNC : enforce / повтор apply /\nоператор / DHCP вернул как было
 IN_SYNC --> UNKNOWN : файл удалён / нет доступа

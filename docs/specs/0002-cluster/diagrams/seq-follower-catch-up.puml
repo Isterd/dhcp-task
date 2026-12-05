@@ -5,20 +5,26 @@ participant "ведомый\ndns.Service" as fsvc
 participant "главный\nClusterService" as pcl
 
 loop сразу после старта и каждые sync_interval (до отмены ctx)
+  f -> fsvc : Generation() — запомнить G до запроса
   f -> pcl : GetState
   alt главный недоступен
     pcl --> f : ошибка
     f -> f : Debug, ждём следующего тика
-  else ответ: generation N, servers
+  else ответил узел не в роли primary
+    pcl --> f : role != primary
+    f -> f : Error «peer is not a primary», не принимаем
+  else ответ: generation N < G
+    pcl --> f : generation N
+    f -> f : Error «primary is behind follower», Adopt не вызывается
+  else ответ: generation N >= G
+    pcl --> f : generation N, servers
     f -> fsvc : Adopt(N)
     alt N > локального
       fsvc -> fsvc : обе копии как есть, apply своего resolv.conf
-    else N == локального, серверы те же
-      fsvc --> f : ErrNotNewer (норма, без лога)
+    else N не новее (например, рассылка успела раньше)
+      fsvc --> f : ErrNotNewer — норма, без лога
     else N == локального, серверы другие
       fsvc --> f : ErrStateConflict → Error
-    else N < локального
-      fsvc --> f : ErrNotNewer → Error «primary is behind follower»
     else backup недоступен
       fsvc --> f : BACKUP_UNAVAILABLE → Warn, повтор на следующем тике
     end

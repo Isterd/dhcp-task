@@ -41,6 +41,30 @@
 - **Ведомый догоняет сам:** сразу после старта и раз в `sync_interval` спрашивает состояние главного и принимает, если оно новее. Так он переживает пропущенную рассылку.
 - **Главный на старте сначала опрашивает ведомых** и забирает более новое состояние, а запись открывает потом — аналог `wait_for_all`. Без этого главный, потерявший системный диск со старой резервной копией, разослал бы устаревший список.
 
+Два узла и связи между ними:
+
+![Кластер из двух узлов](specs/0002-cluster/diagrams/c2-container-cluster.svg)
+
+Исходник: [c2-container-cluster.puml](specs/0002-cluster/diagrams/c2-container-cluster.puml)
+
+Запись на ведомом: пересылка главному и рассылка:
+
+![Запись на ведомом](specs/0002-cluster/diagrams/seq-write-on-follower.svg)
+
+Исходник: [seq-write-on-follower.puml](specs/0002-cluster/diagrams/seq-write-on-follower.puml)
+
+Догонялка ведомого:
+
+![Догонялка ведомого](specs/0002-cluster/diagrams/seq-follower-catch-up.svg)
+
+Исходник: [seq-follower-catch-up.puml](specs/0002-cluster/diagrams/seq-follower-catch-up.puml)
+
+Старт главного:
+
+![Старт главного](specs/0002-cluster/diagrams/seq-primary-startup.svg)
+
+Исходник: [seq-primary-startup.puml](specs/0002-cluster/diagrams/seq-primary-startup.puml)
+
 ## Что происходит при отказах
 
 | Что случилось | Что видно | Что делает сервис |

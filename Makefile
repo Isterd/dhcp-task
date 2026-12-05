@@ -98,10 +98,16 @@ check-fast: lint test #@makehelp Lint and test (used by the Claude Code Stop hoo
 .PHONY: check
 check: gogen-check lint test build #@makehelp Run everything before a commit
 
+PLANTUML_IMAGE ?= plantuml/plantuml:1.2026.10
+
 .PHONY: diagrams
-diagrams: #@makehelp Render docs/c4 and spec diagrams to SVG (needs plantuml; not part of check)
-	@command -v plantuml >/dev/null 2>&1 || { echo "plantuml is required but not installed"; exit 1; }
-	plantuml -tsvg docs/c4/*.puml docs/specs/*/diagrams/*.puml
+diagrams: #@makehelp Render docs/c4 and spec diagrams to SVG
+	@if command -v plantuml >/dev/null 2>&1; then \
+		plantuml -tsvg docs/c4/*.puml docs/specs/*/diagrams/*.puml; \
+	else \
+		docker run --rm -u $$(id -u):$$(id -g) -v $(CURDIR):/data -w /data $(PLANTUML_IMAGE) \
+			-tsvg docs/c4/*.puml docs/specs/*/diagrams/*.puml; \
+	fi
 
 .PHONY: clean
 clean: #@makehelp Clean build artifacts

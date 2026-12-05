@@ -26,6 +26,10 @@ Rel(dA, stA, "persist")
 Rel(dA, rcA, "apply / watch")
 Rel(dB, stB, "persist (Adopt)")
 Rel(dB, rcB, "apply / watch")
-Rel(dA, dB, "PushState, GetState", "TCP cluster.listen")
-Rel(dB, dA, "DnsWriteService (пересылка), GetState", "TCP cluster.listen")
+BiRel_R(dA, dB, "межузловой gRPC", "cluster.listen")
+
+note as wire
+  A → B: PushState, GetState
+  B → A: пересылка записи, GetState
+end note
 @enduml
