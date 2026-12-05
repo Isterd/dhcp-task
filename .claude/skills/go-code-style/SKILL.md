@@ -93,6 +93,9 @@ The chain is `main` → `cli` → `config`, `app` → `grpc`. `main.go` only exe
   | `ErrResolvConfUnmanaged` | `FailedPrecondition` | `RESOLV_CONF_UNMANAGED` |
   | `ErrApply` (wrapped) | `Internal` | `APPLY_FAILED` |
   | `ErrStateCorrupted` | `Internal` | `STATE_CORRUPTED` |
+  | `ErrPrimaryUnavailable` | `Unavailable` | `PRIMARY_UNAVAILABLE` |
+  | `ErrNotPrimary` | `FailedPrecondition` | `NOT_PRIMARY` |
+  | an error that already is a gRPC status (a primary's answer forwarded by a follower) | as is | as is |
   | `*InvalidServerError{Index}` (`errors.As`) | `InvalidArgument` | — (`BadRequest.FieldViolation` on `servers[Index].address`) |
   | `ErrNoServers` | `InvalidArgument` | — (`BadRequest.FieldViolation` on `servers`) |
   | validation (protovalidate) | `InvalidArgument` | — (field violations in details) |
