@@ -24,10 +24,14 @@ import (
 const (
 	nodeA = "ctrl-a"
 	nodeB = "ctrl-b"
+	// closedAddr is a peer that is never there: port 1 is not listened on,
+	// unlike a freed port another test may take.
+	closedAddr = "127.0.0.1:1"
 )
 
 // freeAddr reserves a loopback port for a node that its peer must know
-// before either starts.
+// before either starts. Between Close and the node's Listen another test
+// may take it; on a loopback with ephemeral ports that is rare enough.
 func freeAddr(t *testing.T) string {
 	t.Helper()
 
@@ -93,13 +97,26 @@ func list(t *testing.T, r *running) *dnsmgrv1.ListServersResponse {
 	return resp
 }
 
+// tryList is list for Eventually conditions: they run in another goroutine,
+// where require must not be called.
+func tryList(t *testing.T, r *running) *dnsmgrv1.ListServersResponse {
+	t.Helper()
+
+	resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+	if err != nil {
+		return &dnsmgrv1.ListServersResponse{}
+	}
+
+	return resp
+}
+
 // waitPeer: the first calls may have failed before the peer was up; the
 // connection retries within a second.
 func waitPeer(t *testing.T, r *running) {
 	t.Helper()
 
 	require.Eventually(t, func() bool {
-		nodes := list(t, r).GetNodes()
+		nodes := tryList(t, r).GetNodes()
 
 		return len(nodes) == 2 && nodes[1].GetReachable()
 	}, eventually, tick)
@@ -109,7 +126,9 @@ func waitWritable(t *testing.T, r *running) {
 	t.Helper()
 
 	require.Eventually(t, func() bool {
-		return r.writeHealth(t) == healthpb.HealthCheckResponse_SERVING
+		resp, err := r.health.Check(t.Context(), &healthpb.HealthCheckRequest{Service: "dnsmgr.v1.DnsWriteService"})
+
+		return err == nil && resp.GetStatus() == healthpb.HealthCheckResponse_SERVING
 	}, eventually, tick)
 }
 
@@ -189,6 +208,7 @@ func TestCluster_addOnFollower(t *testing.T) {
 func TestCluster_primaryDown(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
+	p.b.Cluster.Peers[0].Address = closedAddr
 	b := startApp(t, p.b)
 	before := readFile(t, p.b.GetResolvConfPath())
 
@@ -221,7 +241,7 @@ func TestCluster_followerCatchUp(t *testing.T) {
 
 	b = startApp(t, p.b)
 
-	require.Eventually(t, func() bool { return generation(t, b) == 3 }, eventually, tick)
+	require.Eventually(t, func() bool { return tryList(t, b).GetState().GetGeneration() == 3 }, eventually, tick)
 	assert.Equal(
 		t,
 		"nameserver 10.0.0.1\nnameserver 10.0.0.2\nnameserver 10.0.0.3\n",
@@ -258,7 +278,8 @@ func TestCluster_primaryStartupAdopts(t *testing.T) {
 func TestCluster_primaryStartupTimeout(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
-	p.a.Cluster.StartupPeerTimeout = durationpb.New(500 * time.Millisecond)
+	p.a.Cluster.Peers[0].Address = closedAddr
+	p.a.Cluster.StartupPeerTimeout = durationpb.New(3 * time.Second)
 	a := startApp(t, p.a)
 
 	_, err := a.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
@@ -282,7 +303,7 @@ func TestCluster_followerDrift(t *testing.T) {
 	require.NoError(t, os.Rename(path+".dhcp", path))
 
 	require.Eventually(t, func() bool {
-		nodes := list(t, a).GetNodes()
+		nodes := tryList(t, a).GetNodes()
 
 		return len(nodes) == 2 && nodes[1].GetState().GetStatus() == dnsmgrv1.SyncStatus_SYNC_STATUS_DRIFTED
 	}, eventually, tick)
