@@ -246,9 +246,9 @@ func TestErrors_byReason(t *testing.T) {
 		},
 		"primary_unavailable": {
 			failure: dnsclienttest.Failure{
-				Code: codes.Unavailable, Reason: "PRIMARY_UNAVAILABLE", Message: "primary node unavailable, nothing changed",
+				Code: codes.Unavailable, Reason: "PRIMARY_UNAVAILABLE", Message: "primary node unavailable",
 			},
-			want: "dnsctl: the cluster primary cannot take the write now, nothing changed; see dnsctl list\n",
+			want: "dnsctl: the cluster primary cannot take the write now; check dnsctl list before retrying\n",
 		},
 		"not_primary": {
 			failure: dnsclienttest.Failure{

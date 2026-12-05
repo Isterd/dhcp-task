@@ -81,7 +81,7 @@ func fixedMessage(reason string) (string, bool) {
 	case "STATE_CORRUPTED":
 		return "state copies diverged, writes are blocked until dnsmgrd restarts", true
 	case "PRIMARY_UNAVAILABLE":
-		return "the cluster primary cannot take the write now, nothing changed; see dnsctl list", true
+		return "the cluster primary cannot take the write now; check dnsctl list before retrying", true
 	case "NOT_PRIMARY":
 		return "not possible in this node's cluster role; check cluster.role on both nodes", true
 	}
