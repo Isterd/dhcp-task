@@ -12,21 +12,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Tool versions used by CI. Locally the same tools come from PATH
-# (`make check-deps`).
-env:
-  GOLANGCI_LINT_VERSION: v2.15.0
-  BUF_VERSION: v1.75.0
-  PROTOC_GEN_GO_VERSION: v1.36.12
-  PROTOC_GEN_GO_GRPC_VERSION: v1.6.2
-  MOCKERY_VERSION: v3.9.2
-  PROTOC_GEN_DOC_VERSION: v1.5.1
-
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Tool versions live in one place: the ARG lines of build/Dockerfile.
+      - name: tool versions
+        run: sed -n 's/^ARG \([A-Z_]*_VERSION=.*\)/\1/p' build/Dockerfile >> "$GITHUB_ENV"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod

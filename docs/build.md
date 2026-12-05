@@ -18,7 +18,7 @@ Go — версия в `go.mod`, нужный тулчейн скачивает�
 make check-deps   # проверяет, что всё есть в PATH
 ```
 
-Версии, с которыми работает CI, зафиксированы в `.github/workflows/ci.yml`. Поставить их локально:
+Версии, с которыми работают CI и образ для сборки, заданы строками `ARG` в [`build/Dockerfile`](../build/Dockerfile). Поставить их локально:
 
 ```bash
 go install github.com/bufbuild/buf/cmd/buf@v1.75.0
@@ -27,6 +27,22 @@ go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
 go install github.com/pseudomuto/protoc-gen-doc/cmd/protoc-gen-doc@v1.5.1
 go install github.com/vektra/mockery/v3@v3.9.2
 ```
+
+## Сборка в контейнере
+
+Если ставить инструменты не хочется, любой таргет запускается в контейнере с готовым тулчейном: `make docker-<target>`.
+
+```bash
+make docker-check                                    # то же, что make check
+make docker-build                                    # bin/ появляется на хосте
+make docker-test GO_PKGS=./internal/storage/...
+```
+
+- Образ `dnsmgr-build` собирается из [`build/Dockerfile`](../build/Dockerfile) при первом вызове, затем берётся из кеша Docker. Версии инструментов заданы в нём строками `ARG`, CI читает их оттуда же.
+- Репозиторий монтируется в `/src`, контейнер работает от текущего пользователя. Поэтому `bin/`, сгенерированный код и coverage появляются на хосте с вашим владельцем.
+- Кеши Go, golangci-lint и buf лежат в Docker volume `dnsmgr-cache`. Первый `make docker-test` идёт около минуты, повторный — секунды.
+- `make clean` кеш не трогает. `make docker-clean` удаляет volume и образ.
+- В контейнере `GOTOOLCHAIN=local`: если `go.mod` потребует Go новее, чем в образе, это будет ошибка, а не тихая загрузка тулчейна. Тогда поднимите версию в `FROM`.
 
 ## Make-таргеты
 
@@ -45,6 +61,8 @@ go install github.com/vektra/mockery/v3@v3.9.2
 | `make clean-gen` | удалить `gen/` и `docs/gen/` |
 | `make diagrams` | `.puml` → `.svg`, если установлен plantuml |
 | `make clean` | удалить `bin/`, coverage и `.local/` |
+| `make docker-<target>` | любой таргет в контейнере с тулчейном, например `make docker-check` |
+| `make docker-image` / `make docker-clean` | собрать образ тулчейна / удалить образ и volume с кешем |
 | `make help` | список таргетов |
 
 ## Генерация

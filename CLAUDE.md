@@ -58,7 +58,10 @@ docs/                   pillars (index, build, execution, architecture, configur
 | `make cover` | tests with `coverage.txt` + `coverage.html` |
 | `make gomod` / `make clean-gen` | `go mod tidy` / delete `gen/` |
 | `make clean` | remove `bin/`, coverage files, `.local/` |
+| `make docker-<target>` | run any target in the toolchain image (`build/Dockerfile`), e.g. `make docker-check`; `docker-clean` drops the image and cache volume |
 | `make help` | list all targets |
+
+If `make check-deps` fails locally, run the same target as `make docker-<target>` instead of installing tools.
 
 Run one test: `go test -race -count=1 -run 'TestStore_Load/backup_newer' ./internal/storage/`
 

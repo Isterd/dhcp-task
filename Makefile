@@ -13,6 +13,7 @@ CMDS ?= $(notdir $(wildcard cmd/*))
 help: #@makehelp Show this help
 	@grep -E '^[a-zA-Z_-]+:.*#@makehelp' $(MAKEFILE_LIST) | \
 		awk -F ':.*#@makehelp ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+	@printf "  \033[36m%-16s\033[0m %s\n" "docker-<target>" "Run any target in the toolchain image, e.g. make docker-check"
 
 .PHONY: check-deps
 check-deps: #@makehelp Check that required tools are installed
@@ -105,3 +106,28 @@ diagrams: #@makehelp Render docs/c4 and spec diagrams to SVG (needs plantuml; no
 .PHONY: clean
 clean: #@makehelp Clean build artifacts
 	rm -rf $(DIST_DIR) coverage.txt coverage.html .local
+
+DOCKER_IMAGE ?= dnsmgr-build
+DOCKER_CACHE_VOLUME ?= dnsmgr-cache
+
+DOCKER_RUN = docker run --rm -t \
+	-u $(shell id -u):$(shell id -g) \
+	-v $(CURDIR):/src \
+	-v $(DOCKER_CACHE_VOLUME):/cache \
+	$(DOCKER_IMAGE)
+
+.PHONY: docker-image
+docker-image: #@makehelp Build the toolchain image (build/Dockerfile)
+	@echo "⇒ Build $(DOCKER_IMAGE)"
+	docker build -t $(DOCKER_IMAGE) -f build/Dockerfile build
+	@echo "⇒ OK"
+
+.PHONY: docker-clean
+docker-clean: #@makehelp Remove the toolchain image and its cache volume
+	-docker volume rm $(DOCKER_CACHE_VOLUME)
+	-docker image rm $(DOCKER_IMAGE)
+
+# make docker-<target> runs `make <target>` inside the toolchain image,
+# e.g. make docker-check, make docker-build, make docker-test GO_PKGS=./internal/storage/...
+docker-%: docker-image
+	$(DOCKER_RUN) make $* $(if $(GO_PKGS),GO_PKGS=$(GO_PKGS))

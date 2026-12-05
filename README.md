@@ -4,10 +4,16 @@
 
 ## Быстрый старт
 
-Нужны Go и инструменты из `make check-deps`. Всё лежит под `./.local/`, системные файлы не трогаются.
+Собрать бинарники — один из двух вариантов:
 
 ```bash
-make build                                       # bin/dnsmgrd и bin/dnsctl
+make check-deps && make build    # инструменты стоят локально
+make docker-build                # нужен только Docker: тулчейн в контейнере
+```
+
+В обоих случаях `bin/dnsmgrd` и `bin/dnsctl` появляются на хосте. Дальше всё лежит под `./.local/`, системные файлы не трогаются:
+
+```bash
 mkdir -p .local/etc .local/backup                # каталог resolv.conf и «резервный диск»
 printf 'search example.com\nnameserver 192.0.2.53\n' > .local/etc/resolv.conf
 bin/dnsmgrd --config configs/local.yaml          # терминал 1

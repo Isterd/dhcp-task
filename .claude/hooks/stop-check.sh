@@ -9,7 +9,8 @@
 #   hook (stop_hook_active=true), let it stop. The agent may then explain to the
 #   user why the tree is red (e.g. it needs a decision).
 # - Skips when there is no Makefile yet (bootstrap) or nothing relevant changed.
-# - Tools come from PATH; `make check-deps` reports what is missing.
+# - Tools come from PATH; when they are missing and docker is available, the
+#   same check runs in the toolchain image (make docker-check-fast).
 
 set -uo pipefail
 
@@ -29,6 +30,9 @@ changed=$(git status --porcelain --untracked-files=all -- \
 [[ -n "$changed" ]] || exit 0
 
 cmd=(make check-fast)
+if ! make check-deps >/dev/null 2>&1 && command -v docker >/dev/null 2>&1; then
+	cmd=(make docker-check-fast)
+fi
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
