@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
@@ -40,9 +41,21 @@ func NewPeer(id string, role cluster.Role, conn grpc.ClientConnInterface) *Peer 
 	}
 }
 
+// reconnectMax caps gRPC's reconnect backoff (120s by default): while a
+// connection waits to retry, every call fails at once, so a primary that
+// came back would stay "unavailable" to its follower for minutes.
+const reconnectMax = time.Second
+
 // Dial connects lazily: an unreachable peer does not stop the start.
 func Dial(address string) (*grpc.ClientConn, error) {
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	bo := backoff.DefaultConfig
+	bo.MaxDelay = reconnectMax
+
+	conn, err := grpc.NewClient(
+		address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: bo, MinConnectTimeout: reconnectMax}),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("dial peer %s: %w", address, err)
 	}
