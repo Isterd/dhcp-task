@@ -21,6 +21,8 @@ loop сразу после старта и каждые sync_interval (до от
     f -> fsvc : Adopt(N)
     alt N > локального
       fsvc -> fsvc : обе копии как есть, apply своего resolv.conf
+    else сохранено, но apply упал
+      fsvc --> f : ErrApply → Warn «replicated state taken, applying it failed»
     else N не новее (например, рассылка успела раньше)
       fsvc --> f : ErrNotNewer — норма, без лога
     else N == локального, серверы другие

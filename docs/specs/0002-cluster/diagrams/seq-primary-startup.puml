@@ -12,7 +12,9 @@ h -> psvc : CheckWrites
 h -> h : NOT_SERVING
 app -> su : Run (горутина после listeners)
 par для каждого ведомого, общий предел startup_peer_timeout
-  su -> fcl : GetState
+  loop пока не ответил (повтор раз в push_timeout)
+    su -> fcl : GetState
+  end
   fcl --> su : role, generation M, servers
 end
 alt ответивший не follower
