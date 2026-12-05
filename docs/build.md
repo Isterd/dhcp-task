@@ -38,7 +38,7 @@ make docker-build                                    # bin/ появляется
 make docker-test GO_PKGS=./internal/storage/...
 ```
 
-- Образ `dnsmgr-build` собирается из [`build/Dockerfile`](../build/Dockerfile) при первом вызове, затем берётся из кеша Docker. Версии инструментов заданы в нём строками `ARG`, CI читает их оттуда же.
+- Образ `dnsmgr-build` собирается из [`build/Dockerfile`](../build/Dockerfile) при первом вызове. Дальше каждый вызов тихо сверяет его с Dockerfile: лог сборки печатается, только если она упала. Пересобрать с полным логом — `make docker-image`. Версии инструментов заданы в нём строками `ARG`, CI читает их оттуда же.
 - Репозиторий монтируется в `/src`, контейнер работает от текущего пользователя. Поэтому `bin/`, сгенерированный код и coverage появляются на хосте с вашим владельцем.
 - Кеши Go, golangci-lint и buf лежат в Docker volume `dnsmgr-cache`. Первый `make docker-test` идёт около минуты, повторный — секунды.
 - `make clean` кеш не трогает. `make docker-clean` удаляет volume и образ.

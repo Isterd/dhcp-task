@@ -129,5 +129,9 @@ docker-clean: #@makehelp Remove the toolchain image and its cache volume
 
 # make docker-<target> runs `make <target>` inside the toolchain image,
 # e.g. make docker-check, make docker-build, make docker-test GO_PKGS=./internal/storage/...
-docker-%: docker-image
-	$(DOCKER_RUN) make $* $(if $(GO_PKGS),GO_PKGS=$(GO_PKGS))
+# The image is refreshed quietly: the build log is shown only when it fails.
+docker-%:
+	@out=$$(docker build -q -t $(DOCKER_IMAGE) -f build/Dockerfile build 2>&1) \
+		|| { printf '%s\n' "$$out"; exit 1; }
+	@echo "⇒ make $* in $(DOCKER_IMAGE)"
+	@$(DOCKER_RUN) make $* $(if $(filter command line environment,$(origin GO_PKGS)),GO_PKGS=$(GO_PKGS))
