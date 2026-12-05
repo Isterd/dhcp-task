@@ -171,7 +171,7 @@ Systemd-юнит стартует и при отсутствующем ката�
 - Проверка: `internal/dns` `TestService_Bootstrap` (таблица); `cmd/dnsmgrd/internal/app` `TestApp_bootstrap` (`t.TempDir()`).
 
 ### REQ-12. Конфигурация и эксплуатация
-- Конфиг описан в proto (`config/proto/dnsmgr/config/v1/config.proto`, отдельный buf-модуль), загружается YAML → JSON → `protojson` (неизвестные поля — ошибка) → `protovalidate`; невалидный конфиг — отказ старта с понятной ошибкой. Дефолты задаются в одном месте.
+- Конфиг описан в proto (`app_config/proto/dnsmgr/config/v1/config.proto`, отдельный buf-модуль), загружается YAML → JSON → `protojson` (неизвестные поля — ошибка) → `protovalidate`; невалидный конфиг — отказ старта с понятной ошибкой. Дефолты задаются в одном месте.
 - Health (`grpc_health_v1`) — отдельные статусы для `dnsmgr.v1.DnsReadService` и `dnsmgr.v1.DnsWriteService`, плюс общий `""`.
 - Reflection — по флагу конфига, по умолчанию выключен.
 - Слушатели: unix socket (обязателен, права из конфига, по умолчанию `0600`), TCP — опционально.

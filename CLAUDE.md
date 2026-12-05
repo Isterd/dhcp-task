@@ -28,7 +28,7 @@ The behaviour is defined by the specs — **source of truth**, requirements numb
 cmd/dnsmgrd/            server: main → internal/cli (cobra, signals) → internal/config (embedded defaults + file) → internal/app (the only place deps are assembled) → internal/grpc (listeners, server, interceptors)
 client/                 dnsctl: main.go, internal/cli (cobra), internal/dnsclient (typed gRPC client)
 api/proto/              buf v2 module: dnsmgr/v1/{dns,error_reason,cluster}.proto (API); go:generate in generate.go
-config/proto/           buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config
+app_config/proto/       buf v2 module: dnsmgr/config/v1/config.proto (dnsmgrd config), generated into gen/config
 gen/                    generated code (gen/proto, gen/config) — committed, never edited by hand
 docs/gen/               generated API and config reference (protoc-gen-doc) — committed, never edited by hand
 internal/dns/           domain: Server, State, errors, Service (List/Add/Remove)

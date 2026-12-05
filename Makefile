@@ -37,7 +37,7 @@ fmts: #@makehelp Format .go files
 lint: #@makehelp Run golangci-lint, buf lint and shellcheck
 	@echo "⇒ Run golangci-lint"
 	golangci-lint run $(GO_PKGS)
-	@for m in api/proto config/proto; do echo "⇒ Run buf lint $$m"; (cd $$m && buf lint) || exit 1; done
+	@for m in api/proto app_config/proto; do echo "⇒ Run buf lint $$m"; (cd $$m && buf lint) || exit 1; done
 	@if command -v shellcheck >/dev/null 2>&1 && ls .claude/hooks/*.sh >/dev/null 2>&1; then echo "⇒ Run shellcheck"; shellcheck .claude/hooks/*.sh; fi
 	@echo "⇒ OK"
 

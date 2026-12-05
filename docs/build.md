@@ -73,7 +73,7 @@ make docker-test GO_PKGS=./internal/storage/...
 | Источник | Результат |
 |---|---|
 | `api/proto/dnsmgr/v1/*.proto` | `gen/proto/` (Go) и [`docs/gen/proto/dnsmgr_api.md`](gen/proto/dnsmgr_api.md) |
-| `config/proto/dnsmgr/config/v1/config.proto` | `gen/config/` (Go) и [`docs/gen/config/dnsmgr_config.md`](gen/config/dnsmgr_config.md) |
+| `app_config/proto/dnsmgr/config/v1/config.proto` | `gen/config/` (Go) и [`docs/gen/config/dnsmgr_config.md`](gen/config/dnsmgr_config.md) |
 | интерфейсы из `.mockery.yml` | `mock_*_test.go` |
 
 Сгенерированное коммитится и руками не правится. Описания в справочниках берутся из комментариев proto, поэтому поле без комментария — недоработка. После правки proto: `make gogen`, затем `git add gen docs/gen`, иначе `make gogen-check` упадёт.

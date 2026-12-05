@@ -10,4 +10,4 @@ breaking:
   use:
     - FILE
 # Enable in CI once the API is released:
-#   buf breaking config/proto --against '.git#branch=main,subdir=config/proto'
+#   buf breaking app_config/proto --against '.git#branch=main,subdir=app_config/proto'
