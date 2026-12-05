@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -124,7 +125,25 @@ func (s *Server) ListServers(
 		return nil, err
 	}
 
-	return &dnsmgrv1.ListServersResponse{State: st}, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	resp := &dnsmgrv1.ListServersResponse{State: st}
+
+	for _, n := range s.state.Nodes {
+		pn := &dnsmgrv1.NodeState{
+			NodeId:    n.NodeID,
+			Role:      dnsmgrv1.Role(dnsmgrv1.Role_value["ROLE_"+strings.ToUpper(n.Role)]),
+			Reachable: n.Reachable,
+		}
+		if n.State != nil {
+			pn.State = protoState(*n.State)
+		}
+
+		resp.Nodes = append(resp.Nodes, pn)
+	}
+
+	return resp, nil
 }
 
 func (s *Server) AddServers(
@@ -166,23 +185,27 @@ func (s *Server) answer(req []*dnsmgrv1.DnsServer) (*dnsmgrv1.DnsState, error) {
 		return nil, f.status()
 	}
 
+	return protoState(s.state), nil
+}
+
+func protoState(s dnsclient.State) *dnsmgrv1.DnsState {
 	st := &dnsmgrv1.DnsState{
-		Desired:      servers(s.state.Desired),
-		Applied:      servers(s.state.Applied),
-		StatusReason: s.state.StatusReason,
-		Generation:   s.state.Generation,
-		Status:       dnsmgrv1.SyncStatus(dnsmgrv1.SyncStatus_value["SYNC_STATUS_"+s.state.Status]),
+		Desired:      servers(s.Desired),
+		Applied:      servers(s.Applied),
+		StatusReason: s.StatusReason,
+		Generation:   s.Generation,
+		Status:       dnsmgrv1.SyncStatus(dnsmgrv1.SyncStatus_value["SYNC_STATUS_"+s.Status]),
 	}
 
-	if !s.state.LastExternalChangeAt.IsZero() {
-		st.LastExternalChangeAt = timestamppb.New(s.state.LastExternalChangeAt)
+	if !s.LastExternalChangeAt.IsZero() {
+		st.LastExternalChangeAt = timestamppb.New(s.LastExternalChangeAt)
 	}
 
-	if !s.state.ObservedAt.IsZero() {
-		st.ObservedAt = timestamppb.New(s.state.ObservedAt)
+	if !s.ObservedAt.IsZero() {
+		st.ObservedAt = timestamppb.New(s.ObservedAt)
 	}
 
-	return st, nil
+	return st
 }
 
 func (f *Failure) status() error {

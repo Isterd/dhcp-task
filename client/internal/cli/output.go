@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -37,6 +38,12 @@ func printJSON(w io.Writer, st dnsclient.State) error {
 }
 
 func printTable(w io.Writer, st dnsclient.State) error {
+	if len(st.Nodes) > 0 {
+		if err := printNodes(w, st.Nodes); err != nil {
+			return err
+		}
+	}
+
 	tw := tabwriter.NewWriter(w, 0, 0, columnPadding, ' ', 0)
 
 	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", st.Status)
@@ -68,6 +75,36 @@ func printTable(w io.Writer, st dnsclient.State) error {
 	case dnsclient.StatusUnknown:
 		_, _ = fmt.Fprintf(w, "\nNOTE: %s\n", st.StatusReason)
 	}
+
+	return nil
+}
+
+// printNodes heads the list in a cluster; below it the answering node's
+// own desired and applied, as on a single node.
+func printNodes(w io.Writer, nodes []dnsclient.Node) error {
+	tw := tabwriter.NewWriter(w, 0, 0, columnPadding, ' ', 0)
+
+	_, _ = fmt.Fprintln(tw, "NODE\tROLE\tREACHABLE\tGENERATION\tSTATUS")
+
+	for _, n := range nodes {
+		gen, status, reachable := "-", "-", "no"
+		if n.Reachable {
+			reachable = "yes"
+		}
+
+		if n.State != nil {
+			gen = strconv.FormatUint(n.State.Generation, 10)
+			status = n.State.Status
+		}
+
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n.NodeID, n.Role, reachable, gen, status)
+	}
+
+	if err := tw.Flush(); err != nil {
+		return &opError{fmt.Errorf("write output: %w", err)}
+	}
+
+	_, _ = fmt.Fprintln(w)
 
 	return nil
 }

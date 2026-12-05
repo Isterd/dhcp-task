@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -23,6 +24,16 @@ type State struct {
 	Generation           uint64    `json:"generation"`
 	LastExternalChangeAt time.Time `json:"last_external_change_at,omitzero"`
 	ObservedAt           time.Time `json:"observed_at,omitzero"`
+	// Nodes is set by List in a cluster: every node the answering one knows,
+	// itself first.
+	Nodes []Node `json:"nodes,omitempty"`
+}
+
+type Node struct {
+	NodeID    string `json:"node_id"`
+	Role      string `json:"role"`
+	Reachable bool   `json:"reachable"`
+	State     *State `json:"state,omitempty"`
 }
 
 const (
@@ -63,7 +74,12 @@ func (c *Client) List(ctx context.Context) (State, error) {
 		return State{}, decode(err)
 	}
 
-	return state(r.GetState()), nil
+	s := state(r.GetState())
+	for _, n := range r.GetNodes() {
+		s.Nodes = append(s.Nodes, node(n))
+	}
+
+	return s, nil
 }
 
 func (c *Client) Add(ctx context.Context, servers []string) (State, error) {
@@ -159,4 +175,19 @@ func state(st *dnsmgrv1.DnsState) State {
 	}
 
 	return s
+}
+
+func node(n *dnsmgrv1.NodeState) Node {
+	out := Node{
+		NodeID:    n.GetNodeId(),
+		Role:      strings.ToLower(strings.TrimPrefix(n.GetRole().String(), "ROLE_")),
+		Reachable: n.GetReachable(),
+	}
+
+	if n.GetState() != nil {
+		st := state(n.GetState())
+		out.State = &st
+	}
+
+	return out
 }

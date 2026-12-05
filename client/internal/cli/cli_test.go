@@ -75,6 +75,29 @@ var states = map[string]dnsclient.State{
 	"unknown": {
 		Status: dnsclient.StatusUnknown, StatusReason: "desired list is not set", ObservedAt: observed,
 	},
+	"cluster": {
+		Desired: []string{srv1}, Applied: []string{srv1}, Status: dnsclient.StatusInSync,
+		Generation: 3, ObservedAt: observed,
+		Nodes: []dnsclient.Node{
+			{NodeID: "ctrl-a", Role: "primary", Reachable: true, State: &dnsclient.State{
+				Desired: []string{srv1}, Applied: []string{srv1}, Status: dnsclient.StatusInSync, Generation: 3,
+			}},
+			{NodeID: "ctrl-b", Role: "follower", Reachable: true, State: &dnsclient.State{
+				Desired: []string{srv1}, Applied: []string{"192.0.2.9"}, Status: dnsclient.StatusDrifted,
+				StatusReason: "file has 192.0.2.9; expected 10.0.0.1", Generation: 3,
+			}},
+		},
+	},
+	"cluster_peer_unreachable": {
+		Desired: []string{srv1}, Applied: []string{srv1}, Status: dnsclient.StatusInSync,
+		Generation: 3, ObservedAt: observed,
+		Nodes: []dnsclient.Node{
+			{NodeID: "ctrl-b", Role: "follower", Reachable: true, State: &dnsclient.State{
+				Desired: []string{srv1}, Applied: []string{srv1}, Status: dnsclient.StatusInSync, Generation: 3,
+			}},
+			{NodeID: "ctrl-a", Role: "primary"},
+		},
+	},
 }
 
 // List output for every status, as a table and as JSON.
@@ -220,6 +243,18 @@ func TestErrors_byReason(t *testing.T) {
 				Message: "state copies diverged; writes are blocked until restart",
 			},
 			want: "dnsctl: state copies diverged, writes are blocked until dnsmgrd restarts\n",
+		},
+		"primary_unavailable": {
+			failure: dnsclienttest.Failure{
+				Code: codes.Unavailable, Reason: "PRIMARY_UNAVAILABLE", Message: "primary node unavailable, nothing changed",
+			},
+			want: "dnsctl: the cluster primary cannot take the write now, nothing changed; see dnsctl list\n",
+		},
+		"not_primary": {
+			failure: dnsclienttest.Failure{
+				Code: codes.FailedPrecondition, Reason: "NOT_PRIMARY", Message: "not possible in this node's cluster role",
+			},
+			want: "dnsctl: not possible in this node's cluster role; check cluster.role on both nodes\n",
 		},
 		"invalid": {
 			failure: dnsclienttest.Failure{

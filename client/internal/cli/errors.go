@@ -37,6 +37,10 @@ func message(err error) string {
 		return err.Error()
 	}
 
+	if m, ok := fixedMessage(e.Reason); ok {
+		return m
+	}
+
 	switch e.Reason {
 	case "SERVER_ALREADY_EXISTS":
 		return "already in the list: " + e.Message
@@ -44,12 +48,6 @@ func message(err error) string {
 		return "not in the list: " + e.Message
 	case "TOO_MANY_SERVERS":
 		return e.Message
-	case "BACKUP_UNAVAILABLE":
-		return "backup disk unavailable, nothing changed"
-	case "RESOLV_CONF_UNMANAGED":
-		return "resolv.conf is managed by another subsystem (symlink), dnsmgr does not write it"
-	case "STATE_CORRUPTED":
-		return "state copies diverged, writes are blocked until dnsmgrd restarts"
 	case "APPLY_FAILED":
 		return fmt.Sprintf(
 			"saved (generation %d), but not applied to resolv.conf; dnsmgrd will retry",
@@ -71,4 +69,22 @@ func byCode(e *dnsclient.Error) string {
 	}
 
 	return e.Message
+}
+
+// fixedMessage covers the reasons whose sentence does not depend on the call.
+func fixedMessage(reason string) (string, bool) {
+	switch reason {
+	case "BACKUP_UNAVAILABLE":
+		return "backup disk unavailable, nothing changed", true
+	case "RESOLV_CONF_UNMANAGED":
+		return "resolv.conf is managed by another subsystem (symlink), dnsmgr does not write it", true
+	case "STATE_CORRUPTED":
+		return "state copies diverged, writes are blocked until dnsmgrd restarts", true
+	case "PRIMARY_UNAVAILABLE":
+		return "the cluster primary cannot take the write now, nothing changed; see dnsctl list", true
+	case "NOT_PRIMARY":
+		return "not possible in this node's cluster role; check cluster.role on both nodes", true
+	}
+
+	return "", false
 }

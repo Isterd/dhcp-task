@@ -1,0 +1,44 @@
+{
+  "desired": [
+    "10.0.0.1"
+  ],
+  "applied": [
+    "10.0.0.1"
+  ],
+  "status": "IN_SYNC",
+  "generation": 3,
+  "observed_at": "2026-12-03T10:00:00Z",
+  "nodes": [
+    {
+      "node_id": "ctrl-a",
+      "role": "primary",
+      "reachable": true,
+      "state": {
+        "desired": [
+          "10.0.0.1"
+        ],
+        "applied": [
+          "10.0.0.1"
+        ],
+        "status": "IN_SYNC",
+        "generation": 3
+      }
+    },
+    {
+      "node_id": "ctrl-b",
+      "role": "follower",
+      "reachable": true,
+      "state": {
+        "desired": [
+          "10.0.0.1"
+        ],
+        "applied": [
+          "192.0.2.9"
+        ],
+        "status": "DRIFTED",
+        "status_reason": "file has 192.0.2.9; expected 10.0.0.1",
+        "generation": 3
+      }
+    }
+  ]
+}

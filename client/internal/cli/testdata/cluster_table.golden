@@ -1,0 +1,8 @@
+NODE    ROLE      REACHABLE  GENERATION  STATUS
+ctrl-a  primary   yes        3           IN_SYNC
+ctrl-b  follower  yes        3           DRIFTED
+
+Status:      IN_SYNC
+Generation:  3
+Desired:     10.0.0.1
+Applied:     10.0.0.1
