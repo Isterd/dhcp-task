@@ -116,7 +116,7 @@ func TestCLI_addRemove(t *testing.T) {
 	assert.Equal(t, []string{srv2}, s.Got())
 }
 
-// Relative socket paths (make run-local) must dial.
+// Relative socket paths (configs/local.yaml) must dial.
 func TestTarget(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "unix:.local/run/grpc.sock", cli.Target(".local/run/grpc.sock", ""))

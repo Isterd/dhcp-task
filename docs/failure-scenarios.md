@@ -1,11 +1,11 @@
 # Сценарии отказов: ручная проверка
 
-Автотесты покрывают все строки таблицы отказов из [спеки](specs/0001-dns-management/README.md#сценарии-отказов); сценарии с настоящим демоном и fsnotify — под тегом `integration` (`make test-integration`). Здесь — как воспроизвести отказы руками на `make run-local`: все команды работают только внутри `./.local/`, системные пути не трогаются. Сообщения логов и `dnsctl` — дословные.
+Автотесты покрывают все строки таблицы отказов из [спеки](specs/0001-dns-management/README.md#сценарии-отказов); сценарии с настоящим демоном и fsnotify — под тегом `integration` (`make test-integration`). Здесь — как воспроизвести отказы руками на локальном стенде из [Запуска](execution.md#локальный-стенд): все команды работают только внутри `./.local/`, системные пути не трогаются. Сообщения логов и `dnsctl` — дословные.
 
 Подготовка, в двух терминалах:
 
 ```bash
-make run-local                                   # терминал 1: dnsmgrd с configs/local.yaml
+bin/dnsmgrd --config configs/local.yaml         # терминал 1, после подготовки .local/
 alias dnsctl='bin/dnsctl --socket .local/run/grpc.sock'
 f=.local/etc/resolv.conf
 dnsctl add 10.0.0.1 10.0.0.2                     # desired задан, generation 1
@@ -54,6 +54,6 @@ dnsctl add 10.0.0.1 10.0.0.2                     # desired задан, generatio
 
 | Сценарий | Команды | Ожидание |
 |---|---|---|
-| второй экземпляр | второй `make run-local` | отказ: «another dnsmgrd holds the state directory» |
+| второй экземпляр | второй `bin/dnsmgrd --config configs/local.yaml` | отказ: «another dnsmgrd holds the state directory» |
 | остановка во время записи | `dnsctl add ...` и сразу Ctrl+C в терминале сервера | запись доводится, файлы целые, нет `*.tmp` |
 | дрейф на старте | остановить, `printf 'nameserver 192.0.2.9\n' > "$f"`, запустить | `Warn` «differs from desired at startup», desired применён один раз |

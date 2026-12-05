@@ -1,6 +1,6 @@
 ---
 name: dhcp-simulator
-description: Use when you need to reproduce an external modification of resolv.conf — in watcher/reconciler tests, manually against `make run-local`, or when documenting failure scenarios. Lists which real DHCP client behaviour each mode models, the expected service reaction, and the Go test helper (watchertest) that implements the modes.
+description: Use when you need to reproduce an external modification of resolv.conf — in watcher/reconciler tests, manually against a local `bin/dnsmgrd --config configs/local.yaml`, or when documenting failure scenarios. Lists which real DHCP client behaviour each mode models, the expected service reaction, and the Go test helper (watchertest) that implements the modes.
 ---
 
 # DHCP simulator
@@ -9,7 +9,7 @@ The service cannot control the customer's DHCP client, so we model it: each mode
 
 ## Safety
 
-- Manual reproductions only touch `.local/etc/resolv.conf`, the path `make run-local` configures. Tests only touch `t.TempDir()`.
+- Manual reproductions only touch `.local/etc/resolv.conf`, the path `configs/local.yaml` configures. Tests only touch `t.TempDir()`.
 - Never run these commands against `/etc`, `/run`, `/var` or any other system path.
 
 ## Modes → expected reaction

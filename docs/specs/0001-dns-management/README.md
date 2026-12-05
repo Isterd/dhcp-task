@@ -358,7 +358,7 @@ log:
 
 - Путь к конфигу — флаг `--config`, по умолчанию `/etc/dnsmgr/config.yaml`; файл обязателен.
 - Длительности — строки `google.protobuf.Duration` (`0.2s`). Права сокета — строка, чтобы YAML не превратил `0600` в десятичное число.
-- Дефолты — `cmd/dnsmgrd/internal/config/default_config.yaml` (встроен в бинарник), файл пользователя накладывается на них по ключам; `configs/local.yaml` — для `make run-local`: всё в `./.local/`, `require_mountpoint: false`.
+- Дефолты — `cmd/dnsmgrd/internal/config/default_config.yaml` (встроен в бинарник), файл пользователя накладывается на них по ключам; `configs/local.yaml` — для локального запуска: всё в `./.local/`, `require_mountpoint: false`.
 - Параметры backoff (1 с, ×2, 5 мин) — константы, не конфиг.
 
 ### systemd
@@ -474,7 +474,7 @@ log:
 | T-10 | `handlers/grpc`: хендлеры, `TestErrorMapping` (сейчас `errmap` `TestToStatus_reasons`; код + `ErrorInfo.Reason` + `metadata.generation` для каждой строки), health, интерсепторы, reflection; строка `InvalidServerError` в `go-code-style` §2 | 1, 2, 6, 8, 12 | `feat(grpc): add read and write handlers` |
 | T-11 | загрузка конфига, дефолты, `configs/config.yaml`, `configs/local.yaml` | 12 | `feat(config): load and validate yaml config` |
 | T-12 | `cmd/dnsmgrd`: `app.go`, `flock`, слушатели, сигналы, `systemd/dnsmgrd.service` | 10, 11, 12 | `feat(server): wire dnsmgrd lifecycle and systemd unit` |
-| T-13 | `make run-local`: сборка, `configs/local.yaml`, каталоги `./.local/`, сокет `./.local/run/grpc.sock` | 12 | `build(build): run dnsmgrd locally` |
+| T-13 | `make run-local` (позже удалён: бинарники запускаются руками, см. `docs/execution.md`): сборка, `configs/local.yaml`, каталоги `./.local/`, сокет `./.local/run/grpc.sock` | 12 | `build(build): run dnsmgrd locally` |
 | — | `/verify` | | |
 | T-14 | `dnsctl`: cobra, `dnsclient`, вывод table/json, ошибки, коды выхода | 1, 13 | `feat(client): add dnsctl list add remove` |
 | — | `/verify` | | |

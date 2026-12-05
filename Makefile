@@ -102,13 +102,6 @@ diagrams: #@makehelp Render docs/c4 and spec diagrams to SVG (needs plantuml; no
 	@command -v plantuml >/dev/null 2>&1 || { echo "plantuml is required but not installed"; exit 1; }
 	plantuml -tsvg docs/c4/*.puml docs/specs/*/diagrams/*.puml
 
-.PHONY: run-local
-run-local: build #@makehelp Run dnsmgrd with configs/local.yaml (everything under ./.local/)
-	@mkdir -p .local/etc .local/state .local/backup .local/run
-	@test -e .local/etc/resolv.conf || printf 'search example.com\nnameserver 192.0.2.53\n' > .local/etc/resolv.conf
-	@echo "⇒ dnsctl: $(DIST_DIR)/dnsctl --socket .local/run/grpc.sock list"
-	$(DIST_DIR)/dnsmgrd --config configs/local.yaml
-
 .PHONY: clean
 clean: #@makehelp Clean build artifacts
 	rm -rf $(DIST_DIR) coverage.txt coverage.html .local

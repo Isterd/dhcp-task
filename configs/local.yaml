@@ -1,4 +1,5 @@
-# make run-local: все пути внутри ./.local/, системные файлы не трогаются.
+# Локальный запуск: bin/dnsmgrd --config configs/local.yaml. Все пути внутри
+# ./.local/, системные файлы не трогаются; .local/etc и .local/backup создать заранее.
 node_id: local
 resolv_conf_path: .local/etc/resolv.conf
 state_dir: .local/state

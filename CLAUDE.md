@@ -20,7 +20,7 @@ The behaviour is defined by the spec — **source of truth**, requirements numbe
 - **External change** = the file content hash differs from the hash of our last write. A DHCP client may rewrite the file at any time.
 - **Survive loss of the system disk.** Every committed change is written to the primary **and** the backup copy before the client gets OK. The protocol is in the `fs-durability` skill.
 - **Persist first, then apply** to `resolv.conf`.
-- **No real system paths in tests or local runs.** Paths always come from config. Tests use `t.TempDir()`; `make run-local` uses `./.local/`.
+- **No real system paths in tests or local runs.** Paths always come from config. Tests use `t.TempDir()`; local runs use `configs/local.yaml` with `./.local/`.
 
 ## Layout
 
@@ -57,7 +57,6 @@ docs/                   pillars (index, build, execution, architecture, configur
 | `make test` / `make lint` / `make fmts` / `make build` | the usual; lint = golangci-lint + buf lint + shellcheck; `GO_PKGS=./internal/x/...` narrows |
 | `make cover` | tests with `coverage.txt` + `coverage.html` |
 | `make gomod` / `make clean-gen` | `go mod tidy` / delete `gen/` |
-| `make run-local` | server with `./.local/` paths |
 | `make clean` | remove `bin/`, coverage files, `.local/` |
 | `make help` | list all targets |
 

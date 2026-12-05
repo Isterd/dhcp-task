@@ -118,7 +118,7 @@ func TestLoadConfig_examples(t *testing.T) {
 	assert.True(
 		t,
 		strings.HasPrefix(cfg.GetStateDir(), ".local/"),
-		"run-local never touches system paths",
+		"the local config never touches system paths",
 	)
 	assert.False(t, cfg.GetBackup().GetRequireMountpoint())
 }

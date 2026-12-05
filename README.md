@@ -4,12 +4,17 @@
 
 ## Быстрый старт
 
+Нужны Go и инструменты из `make check-deps`. Всё лежит под `./.local/`, системные файлы не трогаются.
+
 ```bash
-make check-deps && make build && make run-local     # терминал 1: dnsmgrd, всё в ./.local/
+make build                                       # bin/dnsmgrd и bin/dnsctl
+mkdir -p .local/etc .local/backup                # каталог resolv.conf и «резервный диск»
+printf 'search example.com\nnameserver 192.0.2.53\n' > .local/etc/resolv.conf
+bin/dnsmgrd --config configs/local.yaml          # терминал 1
 ```
 
 ```bash
-bin/dnsctl --socket .local/run/grpc.sock list       # терминал 2
+bin/dnsctl --socket .local/run/grpc.sock list    # терминал 2
 bin/dnsctl --socket .local/run/grpc.sock add 1.1.1.1 8.8.8.8
 bin/dnsctl --socket .local/run/grpc.sock remove 8.8.8.8
 ```

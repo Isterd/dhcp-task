@@ -5,19 +5,16 @@
 Без root и системных путей: всё лежит под `./.local/`.
 
 ```bash
-make run-local                                   # терминал 1
+make build                                       # bin/dnsmgrd и bin/dnsctl
+mkdir -p .local/etc .local/backup                # каталог resolv.conf и «резервный диск»
+printf 'search example.com\nnameserver 192.0.2.53\n' > .local/etc/resolv.conf
+bin/dnsmgrd --config configs/local.yaml          # терминал 1
 alias dnsctl='bin/dnsctl --socket .local/run/grpc.sock'   # терминал 2
 ```
 
-`make run-local` собирает оба бинарника и создаёт `.local/{etc,state,backup,run}` со стартовым `.local/etc/resolv.conf`. Затем запускает `dnsmgrd` с [`configs/local.yaml`](../configs/local.yaml): `drift_policy: report`, уровень лога `debug`, reflection включён, проверка точки монтирования выключена. Остановить — Ctrl+C. `make clean` удаляет `.local/`.
+[`configs/local.yaml`](../configs/local.yaml) направляет все пути в `./.local/`: `drift_policy: report`, уровень лога `debug`, reflection включён, проверка точки монтирования выключена. Каталоги состояния (`.local/state`) и сокета (`.local/run`) демон создаёт сам. Каталог `resolv.conf` и резервный диск — нет: на контроллере они уже есть. `resolv.conf` можно не создавать, тогда статус будет `UNKNOWN`. Остановить демон — Ctrl+C. `make clean` удаляет `bin/` и `.local/`.
 
-Сам демон:
-
-```bash
-bin/dnsmgrd --config configs/local.yaml
-```
-
-Флаг у него один, `--config`; всё остальное задаётся в [конфиге](configuration.md).
+Флаг у демона один, `--config`; всё остальное задаётся в [конфиге](configuration.md). Свой вариант — скопируйте `configs/local.yaml` и поменяйте, например, `drift_policy: enforce`.
 
 ## Работа через `dnsctl`
 

@@ -43,7 +43,6 @@ go install github.com/vektra/mockery/v3@v3.9.2
 | `make gogen` | `go generate ./...` |
 | `make gogen-check` | `gogen`, затем проверка, что `gen/`, `docs/gen/` и моки закоммичены |
 | `make clean-gen` | удалить `gen/` и `docs/gen/` |
-| `make run-local` | собрать и запустить `dnsmgrd` с `configs/local.yaml`, всё в `./.local/` |
 | `make diagrams` | `.puml` → `.svg`, если установлен plantuml |
 | `make clean` | удалить `bin/`, coverage и `.local/` |
 | `make help` | список таргетов |
