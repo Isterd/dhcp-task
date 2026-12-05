@@ -51,6 +51,10 @@ func (f *Follower) Run(ctx context.Context) error {
 }
 
 func (f *Follower) sync(ctx context.Context) {
+	// Read before asking: a push may land while the answer travels, and the
+	// answer is then older than this node without the primary being behind.
+	before := f.svc.Generation()
+
 	callCtx, cancel := context.WithTimeout(ctx, f.timeout)
 	defer cancel()
 
@@ -67,11 +71,22 @@ func (f *Follower) sync(ctx context.Context) {
 		return
 	}
 
+	if remote.State.Generation < before {
+		f.log.Error(
+			"primary is behind follower",
+			"primary_generation", remote.State.Generation,
+			logattr.Generation, before,
+		)
+
+		return
+	}
+
 	_ = Take(ctx, f.svc, remote.State, f.log)
 }
 
-// Take adopts st written by the primary and logs the outcome; an older
-// state is an error worth seeing, an equal one is the normal case.
+// Take adopts st written by the primary and logs the outcome. A state that
+// is not newer is normal here: pushes and catch-up answers can arrive out
+// of order. Whether the primary is really behind, sync decides.
 func Take(ctx context.Context, svc adopter, st dns.State, log *slog.Logger) error {
 	_, err := svc.Adopt(ctx, st)
 
@@ -84,12 +99,6 @@ func Take(ctx context.Context, svc adopter, st dns.State, log *slog.Logger) erro
 			logattr.Node, st.NodeID,
 			logattr.Generation, st.Generation,
 			logattr.Servers, st.Servers,
-		)
-	case errors.Is(err, dns.ErrNotNewer) && st.Generation < svc.Generation():
-		log.Error(
-			"primary is behind follower",
-			"primary_generation", st.Generation,
-			logattr.Generation, svc.Generation(),
 		)
 	case errors.Is(err, dns.ErrNotNewer), errors.Is(err, dns.ErrStateConflict):
 	case errors.Is(err, dns.ErrApply):

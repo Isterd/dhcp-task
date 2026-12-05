@@ -173,6 +173,8 @@ type fakePeer struct {
 	pushErr error
 	gets    int
 	events  *[]string
+	// afterGet runs once the answer is taken, before it reaches the caller.
+	afterGet func()
 }
 
 func (p *fakePeer) NodeID() string { return p.id }
@@ -225,7 +227,12 @@ func (p *fakePeer) GetState(context.Context) (cluster.Remote, error) {
 		return cluster.Remote{}, errDown
 	}
 
-	return cluster.Remote{NodeID: p.id, Role: p.role, State: p.st}, nil
+	r := cluster.Remote{NodeID: p.id, Role: p.role, State: p.st}
+	if p.afterGet != nil {
+		p.afterGet()
+	}
+
+	return r, nil
 }
 
 func (p *fakePeer) setDown(down bool) {
@@ -647,6 +654,30 @@ func TestStartup_peerNotFollower(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, uint64(2), svc.current().Generation, "another primary's state is not taken")
 		assert.Equal(t, []string{"peer is not a follower"}, l.at(slog.LevelError))
+	})
+}
+
+// A push that lands between the catch-up question and its answer makes the
+// answer older than this node: a race, not a primary that is behind.
+func TestFollower_pushDuringCatchUp(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		svc := &fakeService{st: state(2)}
+		primary := &fakePeer{id: nodeA, role: cluster.RolePrimary, st: state(3, "10.0.0.3")}
+		primary.afterGet = func() {
+			primary.afterGet = nil
+
+			_, _ = svc.Adopt(t.Context(), state(4, "10.0.0.4"))
+		}
+
+		l := newLogs()
+
+		stop := runFollower(t, svc, primary, l)
+		defer stop()
+
+		synctest.Wait()
+		assert.Equal(t, uint64(4), svc.current().Generation)
+		assert.Empty(t, l.at(slog.LevelError))
 	})
 }
 
