@@ -119,7 +119,7 @@
 
 Почему схема именно такая — в [Кластере](cluster.md); требования и решения — в [спеке 0002](specs/0002-cluster/README.md). Здесь — как это лежит в коде.
 
-**Роли.** `cluster.role` выбирается один раз при сборке в `cmd/dnsmgrd/internal/app`: на `standalone` всё как выше, на `primary` запись идёт через `Replicator`, на `follower` — через пересылку главному. Проверок роли внутри методов нет.
+**Роли.** `cluster.role` выбирается один раз при сборке в `cmd/dnsmgrd/internal/app`: на `standalone` всё как выше, на `primary` запись идёт через `Replicator`, на `follower` — через пересылку главному. Внутри методов роль проверяет только `ClusterService.PushState`: на узле не в роли ведомого он отвечает `NOT_PRIMARY`.
 
 **Межузловой порт.** `cluster.listen` — отдельный gRPC-сервер с `ClusterService` (`PushState`, `GetState`) и `DnsWriteService`, куда ведомый пересылает записи. На ведомом этот `DnsWriteService` отвечает `NOT_PRIMARY`. Клиентский сокет прежний.
 

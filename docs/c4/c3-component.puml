@@ -17,7 +17,7 @@ Container_Boundary(srv, "dnsmgrd") {
   Component(resolvfile, "resolvfile + resolvconf", "internal/{resolvfile,resolvconf}", "чтение, отпечаток, apply_mode, разбор без потерь")
   Component(atomic, "atomicwrite", "internal/fsutil/atomicwrite", "temp + fsync + rename + fsync каталога")
   Component(watcher, "watcher", "internal/watcher", "fsnotify на каталог, debounce, rescan")
-  Component(reconciler, "reconciler", "internal/reconciler", "report | enforce, повтор apply, проверка backup, write health")
+  Component(reconciler, "reconciler", "internal/reconciler", "report | enforce, backoff, повтор apply, проверка backup, write health")
 }
 
 ContainerDb_Ext(disks, "state.json ×2", "системный и резервный диск")
@@ -33,7 +33,8 @@ Rel(handlers, cluster, "Add / Remove на главном (Replicator)")
 Rel(handlers, chandlers, "на ведомом: пересылка; nodes для list")
 Rel(handlers, service, "List; Add / Remove на standalone")
 Rel(chandlers, service, "Adopt, List")
-Rel(cluster, service, "Add / Remove, Adopt, Generation")
+Rel(cluster, service, "Add / Remove, Adopt, Generation, Bootstrap, ReleaseWrites")
+Rel(cluster, reconciler, "CheckWritesNow после стартового опроса")
 Rel(cluster, chandlers, "Peer: Push, GetState")
 Rel(chandlers, peer, "gRPC")
 Rel(service, store, "Save / Commit / HealBackup")
