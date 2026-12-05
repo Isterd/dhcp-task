@@ -1,0 +1,35 @@
+@startuml seq-primary-startup
+title Старт главного: забрать более новое состояние у ведомых (аналог wait_for_all)
+participant "главный\napp" as app
+participant "главный\ndns.Service" as psvc
+participant "Startup" as su
+participant "ведомый\nClusterService" as fcl
+participant "reconciler\n(write health)" as h
+
+app -> psvc : загрузить свою пару копий (0001),\nфлаг «идёт стартовый опрос»
+note over psvc : записи → PRIMARY_UNAVAILABLE;\nCheckWrites → ErrPrimarySyncing
+h -> psvc : CheckWrites
+h -> h : NOT_SERVING
+app -> su : Run (горутина после listeners)
+par для каждого ведомого, общий предел startup_peer_timeout
+  su -> fcl : GetState
+  fcl --> su : role, generation M, servers
+end
+alt ответивший не follower
+  su -> su : Error «peer is not a follower», ответ не учитывается
+end
+alt есть M > своего generation
+  loop пока Adopt не удался (раз в sync_interval)
+    su -> psvc : Adopt(max M)
+  end
+else все ответили, новее нет
+  su -> su : —
+else истёк startup_peer_timeout, новее нет
+  su -> su : Warn «startup without followers» + node_id неопрошенных
+end
+su -> psvc : bootstrap_from_resolv_conf (если включён и все generation = 0)
+su -> psvc : снять флаг
+h -> psvc : CheckWrites (по rescan_interval)
+h -> h : SERVING, если backup доступен
+note over su : отмена ctx до этого момента флаг не снимает
+@enduml

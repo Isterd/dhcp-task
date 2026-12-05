@@ -1,0 +1,27 @@
+@startuml seq-follower-catch-up
+title Догонялка ведомого
+participant "ведомый\nFollower" as f
+participant "ведомый\ndns.Service" as fsvc
+participant "главный\nClusterService" as pcl
+
+loop сразу после старта и каждые sync_interval (до отмены ctx)
+  f -> pcl : GetState
+  alt главный недоступен
+    pcl --> f : ошибка
+    f -> f : Debug, ждём следующего тика
+  else ответ: generation N, servers
+    f -> fsvc : Adopt(N)
+    alt N > локального
+      fsvc -> fsvc : обе копии как есть, apply своего resolv.conf
+    else N == локального, серверы те же
+      fsvc --> f : ErrNotNewer (норма, без лога)
+    else N == локального, серверы другие
+      fsvc --> f : ErrStateConflict → Error
+    else N < локального
+      fsvc --> f : ErrNotNewer → Error «primary is behind follower»
+    else backup недоступен
+      fsvc --> f : BACKUP_UNAVAILABLE → Warn, повтор на следующем тике
+    end
+  end
+end
+@enduml

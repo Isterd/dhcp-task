@@ -1,0 +1,45 @@
+@startuml seq-write-on-follower
+title Запись на ведомом: пересылка главному и рассылка
+actor "dnsctl" as cli
+participant "ведомый\nWriteService" as fapi
+participant "forwarder" as fw
+participant "главный\nWriteService" as papi
+participant "главный\ndns.Service" as psvc
+participant "Replicator" as rep
+participant "ведомый\nClusterService" as fcl
+participant "ведомый\ndns.Service" as fsvc
+
+cli -> fapi : AddServers(servers)
+fapi -> fw : Add(servers), дедлайн клиента
+fw -> papi : AddServers (TCP cluster.listen главного)
+alt соединение не установлено
+  fw --> fapi : PRIMARY_UNAVAILABLE
+  fapi --> cli : UNAVAILABLE, своё состояние не менялось
+else отправлено, ответа нет до дедлайна
+  fw --> fapi : DEADLINE_EXCEEDED
+  fapi --> cli : результат неизвестен (как в 0001)
+else главный ответил
+  papi -> psvc : Add — протокол 0001\n(backup → primary → backup → apply)
+  alt не закоммичено (ALREADY_EXISTS, BACKUP_UNAVAILABLE, ...)
+    psvc --> papi : ошибка
+  else закоммичено (OK или APPLY_FAILED)
+    psvc --> papi : снимок состояния, generation N
+    papi -> rep : Push(N) всем ведомым,\nвне мьютекса, push_timeout
+    rep -> fcl : PushState(N)
+    fcl -> fsvc : Adopt(N)
+    alt N > локального
+      fsvc -> fsvc : обе копии как есть (без +1),\napply своего resolv.conf
+      fcl --> rep : accepted = true\n(и при APPLY_FAILED / UNMANAGED)
+    else N <= локального
+      fcl --> rep : accepted = false, local_generation
+    else backup ведомого недоступен
+      fsvc -> fsvc : основная копия → прежний документ
+      fcl --> rep : BACKUP_UNAVAILABLE
+    end
+    note right of rep : ошибка или таймаут → Warn;\nlocal_generation > текущего у главного → Error;\nна ответ клиенту не влияет
+  end
+  papi --> fw : ответ главного
+  fw --> fapi : как есть (статус не перемаппится)
+  fapi --> cli : ответ главного
+end
+@enduml

@@ -1,0 +1,31 @@
+@startuml c2-container-cluster
+!include <C4/C4_Container>
+title C2 — кластер из двух узлов
+
+Person(operator, "Оператор СХД")
+
+System_Boundary(a, "Контроллер A (primary)") {
+  Container(ctlA, "dnsctl", "Go", "list / add / remove")
+  Container(dA, "dnsmgrd", "Go, роль primary", "единственный, кто пишет; рассылает состояние; опрашивает ведомых на старте")
+  ContainerDb(stA, "state", "primary + backup", "своя пара копий")
+  ContainerDb(rcA, "resolv.conf", "файл", "свой DHCP-клиент")
+}
+
+System_Boundary(b, "Контроллер B (follower)") {
+  Container(ctlB, "dnsctl", "Go", "list / add / remove")
+  Container(dB, "dnsmgrd", "Go, роль follower", "пересылает записи главному; принимает только более новый generation; догоняет раз в sync_interval")
+  ContainerDb(stB, "state", "primary + backup", "своя пара копий")
+  ContainerDb(rcB, "resolv.conf", "файл", "свой DHCP-клиент")
+}
+
+Rel(operator, ctlA, "команды")
+Rel(operator, ctlB, "команды")
+Rel(ctlA, dA, "gRPC", "unix-сокет")
+Rel(ctlB, dB, "gRPC", "unix-сокет")
+Rel(dA, stA, "persist")
+Rel(dA, rcA, "apply / watch")
+Rel(dB, stB, "persist (Adopt)")
+Rel(dB, rcB, "apply / watch")
+Rel(dA, dB, "PushState, GetState", "TCP cluster.listen")
+Rel(dB, dA, "DnsWriteService (пересылка), GetState", "TCP cluster.listen")
+@enduml
