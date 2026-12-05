@@ -11,6 +11,7 @@ import (
 	"time"
 
 	configv1 "github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1"
+	"github.com/yadro/dnsmgr/internal/cluster"
 	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 	"github.com/yadro/dnsmgr/internal/logattr"
@@ -103,9 +104,13 @@ func initResolvFile(cfg *configv1.Config, log *slog.Logger) (*resolvfile.File, e
 	return rf, nil
 }
 
+// A primary holds writes until it has polled its followers, and imports
+// resolv.conf only then; a follower never imports: its generations come
+// from the primary.
 func initService(
 	ctx context.Context,
 	cfg *configv1.Config,
+	role cluster.Role,
 	state dns.State,
 	store *storage.Store,
 	file *resolvfile.File,
@@ -115,6 +120,7 @@ func initService(
 		dns.Config{
 			MaxServers:     int(cfg.GetMaxServers()),
 			BackupRequired: cfg.GetBackup().GetRequired(),
+			HoldWrites:     role == cluster.RolePrimary,
 		},
 		state,
 		store,
@@ -123,7 +129,11 @@ func initService(
 		log,
 	)
 
-	if cfg.GetBootstrapFromResolvConf() {
+	switch {
+	case !cfg.GetBootstrapFromResolvConf(), role == cluster.RolePrimary:
+	case role == cluster.RoleFollower:
+		log.Warn("bootstrap_from_resolv_conf ignored on a follower: its state comes from the primary")
+	default:
 		svc.Bootstrap(ctx)
 	}
 
@@ -197,4 +207,18 @@ func driftPolicy(p configv1.DriftPolicy) reconciler.Policy {
 	}
 
 	return reconciler.Policy(p.String())
+}
+
+func clusterRole(r configv1.Role) cluster.Role {
+	switch r {
+	case configv1.Role_ROLE_STANDALONE:
+		return cluster.RoleStandalone
+	case configv1.Role_ROLE_PRIMARY:
+		return cluster.RolePrimary
+	case configv1.Role_ROLE_FOLLOWER:
+		return cluster.RoleFollower
+	case configv1.Role_ROLE_UNSPECIFIED:
+	}
+
+	return cluster.RoleUnknown
 }

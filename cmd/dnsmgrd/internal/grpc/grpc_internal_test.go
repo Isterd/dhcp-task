@@ -48,16 +48,17 @@ func (f *fakeService) Remove(_ context.Context, s []string) (dns.Observation, er
 	return dns.Observation{}, f.err
 }
 
-func newTestServer(t *testing.T, svc Service, reflectionEnabled bool) *grpc.Server {
+func newTestServer(t *testing.T, svc *fakeService, reflectionEnabled bool) *grpc.Server {
 	t.Helper()
 
-	srv, err := newGRPCServer(
-		reflectionEnabled,
-		svc,
-		health.New(),
-		time.Now,
-		slog.New(slog.DiscardHandler),
-	)
+	log := slog.New(slog.DiscardHandler)
+	hs := health.New()
+	h := Handlers{
+		Read:  dnshandler.NewReadService(svc, nil),
+		Write: dnshandler.NewWriteService(dnshandler.NewLocal(svc), hs, log),
+	}
+
+	srv, err := newGRPCServer(reflectionEnabled, clientServices(h, hs), time.Now, log)
 	require.NoError(t, err)
 
 	return srv
@@ -179,6 +180,21 @@ func TestServices(t *testing.T) {
 	} {
 		assert.Contains(t, info, name)
 	}
+}
+
+func TestClusterServices(t *testing.T) {
+	t.Parallel()
+
+	log := slog.New(slog.DiscardHandler)
+	write := dnshandler.NewWriteService(dnshandler.NewLocal(&fakeService{}), health.New(), log)
+
+	srv, err := newGRPCServer(false, clusterServices(&dnsmgrv1.UnimplementedClusterServiceServer{}, write), time.Now, log)
+	require.NoError(t, err)
+
+	info := srv.GetServiceInfo()
+	assert.Contains(t, info, "dnsmgr.v1.ClusterService")
+	assert.Contains(t, info, "dnsmgr.v1.DnsWriteService", "followers forward writes here")
+	assert.NotContains(t, info, "dnsmgr.v1.DnsReadService")
 }
 
 func TestRecovery(t *testing.T) {

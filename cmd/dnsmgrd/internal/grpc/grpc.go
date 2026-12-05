@@ -1,7 +1,6 @@
 package grpc
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,16 +11,13 @@ import (
 	"google.golang.org/grpc/reflection"
 
 	dnsmgrv1 "github.com/yadro/dnsmgr/gen/proto/dnsmgr/v1"
-	"github.com/yadro/dnsmgr/internal/dns"
-	dnshandler "github.com/yadro/dnsmgr/internal/handlers/dns"
 	"github.com/yadro/dnsmgr/internal/handlers/health"
 )
 
-// Service is what the read and write handlers need together.
-type Service interface {
-	List(ctx context.Context) dns.Observation
-	Add(ctx context.Context, servers []string) (dns.Observation, error)
-	Remove(ctx context.Context, servers []string) (dns.Observation, error)
+// Handlers are the service implementations the app builds for its role.
+type Handlers struct {
+	Read  dnsmgrv1.DnsReadServiceServer
+	Write dnsmgrv1.DnsWriteServiceServer
 }
 
 type service struct {
@@ -29,10 +25,26 @@ type service struct {
 	impl any
 }
 
+func clientServices(h Handlers, hs *health.Health) []service {
+	return []service{
+		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: h.Read},
+		{desc: &dnsmgrv1.DnsWriteService_ServiceDesc, impl: h.Write},
+		{desc: &healthpb.Health_ServiceDesc, impl: hs.Server()},
+	}
+}
+
+// clusterServices: a follower forwards writes to DnsWriteService on the
+// primary's cluster listener.
+func clusterServices(c dnsmgrv1.ClusterServiceServer, write dnsmgrv1.DnsWriteServiceServer) []service {
+	return []service{
+		{desc: &dnsmgrv1.ClusterService_ServiceDesc, impl: c},
+		{desc: &dnsmgrv1.DnsWriteService_ServiceDesc, impl: write},
+	}
+}
+
 func newGRPCServer(
 	reflectionEnabled bool,
-	svc Service,
-	h *health.Health,
+	services []service,
 	now func() time.Time,
 	log *slog.Logger,
 ) (*grpc.Server, error) {
@@ -42,12 +54,6 @@ func newGRPCServer(
 	}
 
 	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(chain...))
-
-	services := []service{
-		{desc: &dnsmgrv1.DnsReadService_ServiceDesc, impl: dnshandler.NewReadService(svc, nil)},
-		{desc: &dnsmgrv1.DnsWriteService_ServiceDesc, impl: dnshandler.NewWriteService(dnshandler.NewLocal(svc), h, log)},
-		{desc: &healthpb.Health_ServiceDesc, impl: h.Server()},
-	}
 
 	for _, s := range services {
 		srv.RegisterService(s.desc, s.impl)
