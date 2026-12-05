@@ -15,7 +15,7 @@ dnsctl add 10.0.0.1 10.0.0.2                     # desired задан, generatio
 
 ## DHCP-клиент переписывает файл
 
-Режимы — из скилла `dhcp-simulator`. После каждого: `dnsctl list`, в логе сервера — строка `resolv.conf changed externally` с серверами до и после.
+Режимы повторяют то, как переписывают файл реальные DHCP-клиенты: dhclient (rename или запись на месте в Debian), NetworkManager, dhcpcd, systemd-resolved (симлинк). После каждого: `dnsctl list`, в логе сервера — строка `resolv.conf changed externally` с серверами до и после.
 
 | Режим | Команды | `report` | `enforce` |
 |---|---|---|---|

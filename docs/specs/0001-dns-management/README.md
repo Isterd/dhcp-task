@@ -1,17 +1,17 @@
 # 0001. Управление DNS-серверами на контроллере СХД
 
-Статус: согласовано (2026-12-02)
+Статус: реализовано (2026-12-04)
 
 ## Контекст
 
 Оператор СХД управляет списком DNS-серверов (строки `nameserver` в `/etc/resolv.conf`) через CLI `dnsctl`. CLI ходит по gRPC в демон `dnsmgrd` на том же контроллере. Операции: посмотреть, добавить, удалить.
 
-Исходные ограничения (из исходного ТЗ):
+Исходные ограничения задачи:
 - настройки переживают отказ системного диска; есть резервный диск, смонтированный в известный каталог;
 - на контроллере может работать DHCP-клиент, который в любой момент перезаписывает `resolv.conf`. Присылает ли DHCP-сервер DNS, мы не знаем и не контролируем;
 - если файл изменён не нами, GET не показывает устаревшие данные.
 
-Вне рамок этапа:
+Вне рамок этой спеки:
 - кластер из двух узлов (только задел: `generation`, `node_id`, интерфейс хранилища, расширяемая модель ответа);
 - изменение конфигурации DHCP-клиента — сервис только обнаруживает и сообщает;
 - аутентификация и TLS (см. «Ограничения»);
@@ -21,7 +21,7 @@
 - A1. Один экземпляр `dnsmgrd` на контроллер. Обеспечивается `flock` на `<state_dir>/dnsmgrd.lock`: второй экземпляр не стартует (REQ-12).
 - A2. Резервный диск смонтирован в `backup.dir`; если точки монтирования нет — backup недоступен, а не «пустой».
 - A3. Каталог `resolv.conf` существует на старте сервиса.
-- A4. Резолвер — glibc: `MAXNS = 3`, автоматическая перечитка изменённого файла (скилл `resolv-conf` §1).
+- A4. Резолвер — glibc: `MAXNS = 3`, автоматическая перечитка изменённого файла ([resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html)).
 
 ![C1 — контекст](diagrams/c1-context.svg)
 
@@ -44,7 +44,7 @@
 
 ## Требования
 
-Нумерация стабильна. REQ-1…REQ-11 — из промпта этапа 1, смысл не менялся; REQ-12 и REQ-13 добавлены из §5–§6 промпта (Q3).
+Нумерация стабильна.
 
 ### REQ-1. Операции list / add / remove
 `dnsctl list`, `dnsctl add <addr>...`, `dnsctl remove <addr>...` вызывают `DnsReadService.ListServers`, `DnsWriteService.AddServers`, `DnsWriteService.RemoveServers`. `add` и `remove` принимают один и более адресов и применяются атомарно: либо все адреса запроса, либо ни один (desired и `generation` не меняются).
@@ -58,7 +58,7 @@
 - Проверка: `internal/dns` `TestService_Add`, `TestService_Remove`, `TestService_Add_writeOrder` (записывающий fake: проверки → precheck → save → apply), `TestService_Add_persistFails`, `TestService_concurrentWrites`; `internal/handlers/dns` `TestWriteService_AddRemove`; `internal/handlers/errmap` `TestToStatus_reasons`; `client/internal/cli` `TestCLI_addRemove`.
 
 ### REQ-2. GET не показывает устаревшие данные
-`ListServers` на каждый вызов перечитывает `resolv.conf` (без кеша) и возвращает: `desired`, `applied`, `status` (`IN_SYNC` / `DRIFTED` / `UNKNOWN` / `UNMANAGED` — Q1), `status_reason`, `generation`, `last_external_change_at`, `observed_at`.
+`ListServers` на каждый вызов перечитывает `resolv.conf` (без кеша) и возвращает: `desired`, `applied`, `status` (`IN_SYNC` / `DRIFTED` / `UNKNOWN` / `UNMANAGED`), `status_reason`, `generation`, `last_external_change_at`, `observed_at`.
 - Критерии приёмки:
   - файл изменён снаружи → ближайший `ListServers` показывает новые applied и статус, даже если watcher ещё не сработал;
   - статус вычисляется по таблице «Поток чтения», в порядке приоритета, для каждой строки таблицы есть тест;
@@ -69,7 +69,7 @@
 ### REQ-3. Детект внешних изменений
 Изменение `resolv.conf`, сделанное не сервисом, обнаруживается (отпечаток ≠ `ourHash` и ≠ `seenHash`), фиксируется (`last_external_change_at`; в лог — nameserver'ы до и после) и логируется на уровне `Info`. Это касается и изменений, которые не трогают `nameserver` (статус тогда остаётся `IN_SYNC`), и удаления файла (причина «файл удалён»).
 - Критерии приёмки:
-  - каждый режим таблицы скилла `dhcp-simulator` фиксируется ровно один раз после settle;
+  - каждый способ, которым DHCP-клиенты переписывают файл (rename, запись на месте, запись кусками, удаление и создание, файл без DNS, удаление всех DNS, симлинк), фиксируется ровно один раз после settle;
   - собственная запись сервиса не фиксируется как внешняя;
   - частичная запись на месте (`inplace`, partial) даёт одно изменение, промежуточное пустое состояние не фиксируется — в том числе если в паузе пришёл `ListServers`;
   - DHCP записал то же содержимое, что и в прошлый раз, после нашего reapply → изменение фиксируется снова;
@@ -83,16 +83,16 @@
 - Критерии приёмки:
   - `report`: при дрейфе файл не трогается;
   - `enforce`: после `rename`, `inplace`, `wipe-dns`, `delete-create` файл в течение debounce + текущей задержки снова содержит desired;
-  - `enforce` + `flap` (в том числе каждый раз одинаковым содержимым): интервалы между повторными применениями растут; в лог `Warn` пишется счётчик и вероятные виновники (таблица `resolv-conf` §3);
+  - `enforce` + `flap` (в том числе каждый раз одинаковым содержимым): интервалы между повторными применениями растут; в лог `Warn` пишется счётчик и вероятные виновники: DHCP-клиенты и как запретить им писать DNS;
   - перед каждым reapply статус перепроверяется под мьютексом: симлинк, появившийся во время ожидания backoff, не перезаписывается;
   - пока `generation = 0` (desired не задан), `enforce` ничего не применяет;
-  - на старте при `generation > 0` и дрейфе desired применяется один раз при любой политике (Q7); при `report` дальше файл не трогается.
+  - на старте при `generation > 0` и дрейфе desired применяется один раз при любой политике (так доводится apply, оборванный падением); при `report` дальше файл не трогается.
 - Проверка: `cmd/dnsmgrd/internal/app` `TestApp_startWithDrift`; `internal/reconciler` `TestReconciler_report`, `TestReconciler_enforce/{drifted,deleted}`, `TestReconciler_enforceModes` (по режимам DHCP), `TestReconciler_enforceBackoff/rewritten`; `internal/dns` `TestService_Observe/identical_content_after_reapply`, `TestReconciler_symlinkDuringBackoff`, `TestReconciler_generationZero` (synctest).
 
 ### REQ-5. Отказ системного диска
-Состояние хранится в двух копиях: primary и backup. Клиент получает OK только после записи обеих. На старте читаются обе, выбирается валидная копия с наибольшим `generation`, вторая восстанавливается из неё; невалидная копия сохраняется как `state.json.corrupt-<unix-ts>`. Формат и протокол — скилл `fs-durability` §3–§5.
+Состояние хранится в двух копиях: primary и backup. Клиент получает OK только после записи обеих. На старте читаются обе, выбирается валидная копия с наибольшим `generation`, вторая восстанавливается из неё; невалидная копия сохраняется как `state.json.corrupt-<unix-ts>`. Формат и протокол — в разделе «Описание» и в [Архитектуре](../../architecture.md#хранение-и-восстановление).
 - Критерии приёмки:
-  - каждый случай `fs-durability` §7 (обрыв на любом шаге, устаревшая/битая/отсутствующая копия, одинаковый `generation` с разным содержимым, новая `schema_version`, неизвестное поле, слишком большой файл);
+  - каждый случай сбоя хранения (обрыв на любом шаге, устаревшая/битая/отсутствующая копия, одинаковый `generation` с разным содержимым, новая `schema_version`, неизвестное поле, слишком большой файл);
   - после потери primary (каталог пуст) старт восстанавливает desired из backup и переписывает primary;
   - `generation` на диске не уменьшается ни в одном сценарии, включая запись после компенсации и backup, смонтированный после старта;
   - нечитаемая копия (`EIO`, `EACCES`) и копия новой `schema_version` не переписываются; если валидной копии нет, старт отклоняется;
@@ -107,7 +107,7 @@ Backup недоступен, если `backup.dir` не существует, н
 - чтение работает;
 - health `dnsmgr.v1.DnsWriteService` → `NOT_SERVING`, пока backup недоступен.
 
-Если запись backup упала после записи primary (в том числе `ENOSPC`, который проба не ловит), выполняется компенсирующая запись (`fs-durability` §5): primary с прежними серверами и `generation + 2`, in-memory = прежние серверы с `generation + 2`, клиенту `BACKUP_UNAVAILABLE`. Если упала и компенсация — `STATE_CORRUPTED`: это состояние **защёлкивается** до рестарта, все write-RPC отвечают `STATE_CORRUPTED`, write health `NOT_SERVING`, возврат backup его не снимает.
+Если запись backup упала после записи primary (в том числе `ENOSPC`, который проба не ловит), выполняется компенсирующая запись: primary с прежними серверами и `generation + 2`, in-memory = прежние серверы с `generation + 2`, клиенту `BACKUP_UNAVAILABLE`. Если упала и компенсация — `STATE_CORRUPTED`: это состояние **защёлкивается** до рестарта, все write-RPC отвечают `STATE_CORRUPTED`, write health `NOT_SERVING`, возврат backup его не снимает.
 
 При `backup.required: false` запись идёт только в primary с `Warn`, write health остаётся `SERVING`. Когда backup снова доступен, периодическая проверка (раз в `rescan_interval`, под мьютексом записи) переписывает устаревшую копию backup из primary.
 
@@ -128,7 +128,7 @@ Systemd-юнит стартует и при отсутствующем ката�
 - Проверка: `internal/resolvconf` `TestParse_golden`, `TestWithNameservers_golden`, `FuzzParse`; `internal/resolvfile` `TestApply_preservesMode`.
 
 ### REQ-8. Валидация адресов
-Адрес — IPv4 или IPv6 (zone допускается, с `Warn` в лог); нормализуется через `netip` (каноническая форма хранится и сравнивается). Не-IP и пустой список → `InvalidArgument`. Дубликаты → `ALREADY_EXISTS`: и адрес, который уже есть в desired, и адрес, повторённый внутри одного запроса. Итоговый список длиннее `max_servers` (по умолчанию 3) → `TOO_MANY_SERVERS`. Порядок серверов значим: `add` дописывает в конец в порядке запроса. Loopback (`127.0.0.53`, `::1`) допускается. Unspecified (`0.0.0.0`, `::`), multicast и IPv4-mapped IPv6 (`::ffff:a.b.c.d`) → `InvalidArgument` (Q8).
+Адрес — IPv4 или IPv6 (zone допускается, с `Warn` в лог); нормализуется через `netip` (каноническая форма хранится и сравнивается). Не-IP и пустой список → `InvalidArgument`. Дубликаты → `ALREADY_EXISTS`: и адрес, который уже есть в desired, и адрес, повторённый внутри одного запроса. Итоговый список длиннее `max_servers` (по умолчанию 3) → `TOO_MANY_SERVERS`. Порядок серверов значим: `add` дописывает в конец в порядке запроса. Loopback (`127.0.0.53`, `::1`) допускается. Unspecified (`0.0.0.0`, `::`), multicast и IPv4-mapped IPv6 (`::ffff:a.b.c.d`) → `InvalidArgument`.
 - Критерии приёмки:
   - `2001:DB8::1` и `2001:db8::1` — один и тот же адрес;
   - `add 1.1.1.1 1.1.1.1` → `ALREADY_EXISTS`;
@@ -191,14 +191,14 @@ Systemd-юнит стартует и при отсутствующем ката�
 
 ## Решение
 
-1. **Desired — источник правды, applied всегда читается из файла.** Статус — семантическое сравнение списков `netip.Addr` с учётом порядка (промпт §3.1). Кеша applied нет: `ListServers` читает файл сам и не зависит от задержки watcher'а.
-2. **Порядок записи: проверки → backup precheck → primary → backup (компенсация) → in-memory → apply → хэш** (промпт §3.2, `fs-durability` §5). Persist до apply: после ошибки apply desired уже закоммичен и будет доведён reconciler'ом.
-3. **Watcher смотрит на каталог файла**, фильтрует по имени, debounce 200 мс, rescan каждые 30 с и при ошибке/переполнении fsnotify (промпт §3.3, `resolv-conf` §4).
-4. **Один мьютекс сервиса на запись**, включая apply, reapply и повтор apply. Чтение берёт снапшот под локом, файл читает без лока (промпт §3.4).
-5. **Конфиг в proto**, загрузка YAML → JSON → protojson → protovalidate (промпт §3.5). Имена ключей — как в промпте и скиллах (`drift_policy`, `apply_mode`, …).
-6. **Состояние — JSON-документ** в двух копиях с checksum и `generation` (`fs-durability` §3), формат не меняется (см. Q7, Q10).
-7. **Работа с файлом `resolv.conf` вынесена в пакет `internal/resolvfile`**: `Lstat`, чтение, отпечаток, apply с `apply_mode`, `O_NOFOLLOW`, сохранение прав. `internal/resolvconf` остаётся чистым парсером без I/O (Q4).
-8. **systemd: `WantsMountsFor=<backup_dir>` и `ReadWritePaths=-<backup_dir>`, а не `RequiresMountsFor=`.** Важнее стартовать без backup: чтение работает, запись честно отклоняется с `BACKUP_UNAVAILABLE`, health показывает `NOT_SERVING`. `RequiresMountsFor=` (как и `ReadWritePaths=` без `-` на несуществующий путь) не дал бы стартовать вовсе, и оператор потерял бы даже `list`. С `ProtectSystem=strict` пространство имён сервиса — slave, поэтому монтирование, сделанное после старта, видно сервису (Q6).
+1. **Desired — источник правды, applied всегда читается из файла.** Статус — семантическое сравнение списков `netip.Addr` с учётом порядка. Кеша applied нет: `ListServers` читает файл сам и не зависит от задержки watcher'а.
+2. **Порядок записи: проверки → backup precheck → primary → backup (компенсация) → in-memory → apply → хэш** . Persist до apply: после ошибки apply desired уже закоммичен и будет доведён reconciler'ом.
+3. **Watcher смотрит на каталог файла**, фильтрует по имени, debounce 200 мс, rescan каждые 30 с и при ошибке/переполнении fsnotify: DHCP-клиенты заменяют файл через rename, и наблюдение за самим файлом терялось бы.
+4. **Один мьютекс сервиса на запись**, включая apply, reapply и повтор apply. Чтение берёт снапшот под локом, файл читает без лока.
+5. **Конфиг в proto**, загрузка YAML → JSON → protojson → protovalidate. Имена ключей — snake_case, как поля proto (`drift_policy`, `apply_mode`, …).
+6. **Состояние — JSON-документ** в двух копиях с checksum и `generation`; формат не меняется ради редких случаев (применение один раз на старте вместо признака «применено», время внешнего изменения не хранится).
+7. **Работа с файлом `resolv.conf` вынесена в пакет `internal/resolvfile`**: `Lstat`, чтение, отпечаток, apply с `apply_mode`, `O_NOFOLLOW`, сохранение прав. `internal/resolvconf` остаётся чистым парсером без I/O.
+8. **systemd: `WantsMountsFor=<backup_dir>` и `ReadWritePaths=-<backup_dir>`, а не `RequiresMountsFor=`.** Важнее стартовать без backup: чтение работает, запись честно отклоняется с `BACKUP_UNAVAILABLE`, health показывает `NOT_SERVING`. `RequiresMountsFor=` (как и `ReadWritePaths=` без `-` на несуществующий путь) не дал бы стартовать вовсе, и оператор потерял бы даже `list`. С `ProtectSystem=strict` пространство имён сервиса — slave, поэтому монтирование, сделанное после старта, видно сервису. На systemd старше 256 вместо `WantsMountsFor=` — `After=<mount unit>` без `Requires=`.
 9. **Интерсепторы (protovalidate, recovery, logging) пишем сами**, без `go-grpc-middleware`: это три коротких функции, отдельный модуль ради них не нужен.
 
 ![C2 — контейнеры](diagrams/c2-container.svg)
@@ -231,7 +231,7 @@ In-memory состояние `dns.Service` (под мьютексом): теку
 ### API (набросок)
 
 ```proto
-message DnsServer { string address = 1; }          // string.ip или CEL с zone id (T-1)
+message DnsServer { string address = 1; }          // string.ip, zone id допускается
 
 message AddServersRequest {
   repeated DnsServer servers = 1;                   // min_items: 1, max_items: 3
@@ -245,10 +245,10 @@ enum SyncStatus {
   SYNC_STATUS_IN_SYNC = 1;
   SYNC_STATUS_DRIFTED = 2;
   SYNC_STATUS_UNKNOWN = 3;
-  SYNC_STATUS_UNMANAGED = 4;                        // Q1
+  SYNC_STATUS_UNMANAGED = 4;
 }
 
-message DnsState {                                  // общая модель ответа (Q2)
+message DnsState {                                  // общая модель ответа
   repeated DnsServer desired = 1;
   repeated DnsServer applied = 2;
   SyncStatus status = 3;
@@ -263,7 +263,7 @@ message AddServersResponse    { DnsState state = 1; }
 message RemoveServersResponse { DnsState state = 1; }
 ```
 
-Поля `DnsState` — из промпта §5. Все три ответа несут одно сообщение `DnsState` (Q2). Уникальность внутри запроса **не** проверяется в protovalidate: дубликаты → `ALREADY_EXISTS` в домене (REQ-8). `ErrorInfo.domain = "dnsmgr.yadro.com"` (Q2).
+Все три ответа несут одно сообщение `DnsState`. Уникальность внутри запроса **не** проверяется в protovalidate: дубликаты → `ALREADY_EXISTS` в домене (REQ-8). `ErrorInfo.domain = "dnsmgr.yadro.com"`.
 
 ### Поток записи
 
@@ -312,7 +312,7 @@ message RemoveServersResponse { DnsState state = 1; }
    - `applyPending` → повтор apply с backoff при **любой** политике: это наша незавершённая запись, а не борьба с DHCP;
    - `enforce`, `generation > 0`, статус `DRIFTED` или файла нет → `Service.Reapply` через текущую задержку backoff. `Reapply` под мьютексом заново читает файл и пересчитывает статус; если статус уже `IN_SYNC` или `UNMANAGED` — ничего не пишет;
    - `report` → только лог.
-4. Старт: первое `Observe` принимает текущее содержимое как `seenHash`. `IN_SYNC` → `ourHash = seenHash`. `DRIFTED` при `generation > 0` → `Warn` «дрейф на старте», `last_external_change_at` не заполняется (время неизвестно), и desired применяется **один раз при любой политике** (Q7): так доводится apply, оборванный падением между persist и apply. Дальше — по политике. `UNMANAGED` и `generation = 0` на старте файл не трогают.
+4. Старт: первое `Observe` принимает текущее содержимое как `seenHash`. `IN_SYNC` → `ourHash = seenHash`. `DRIFTED` при `generation > 0` → `Warn` «дрейф на старте», `last_external_change_at` не заполняется (время неизвестно), и desired применяется **один раз при любой политике**: так доводится apply, оборванный падением между persist и apply. Дальше — по политике. `UNMANAGED` и `generation = 0` на старте файл не трогают.
 
 ![Внешнее изменение](diagrams/seq-drift.svg)
 
@@ -336,15 +336,15 @@ message RemoveServersResponse { DnsState state = 1; }
 | не-IP, пустой список, unspecified / multicast / IPv4-mapped | protovalidate / `*InvalidServerError{Index}` (`errors.As`) | `InvalidArgument` | — (`BadRequest.FieldViolation` на `servers[i].address`) |
 | неизвестная ошибка | — | `Internal`, общее сообщение | — |
 
-Маппинг — одна функция в `internal/handlers/errmap`. Путь поля строит хендлер по `Index` из доменной ошибки (домен не знает имён proto-полей). Строка `InvalidServerError` добавляется в таблицу `go-code-style` §2 в том же коммите, что и маппинг (T-10).
+Маппинг — одна функция в `internal/handlers/errmap`. Путь поля строит хендлер по `Index` из доменной ошибки (домен не знает имён proto-полей).
 
 ### Конфигурация
 
-Имена ключей — как в промпте §3.5 и скиллах.
+Имена ключей — snake_case, как поля proto.
 
 ```yaml
 node_id: ""                      # по умолчанию hostname
-max_servers: 3                   # 1..3 (Q9)
+max_servers: 3                   # 1..3
 resolv_conf_path: /etc/resolv.conf
 apply_mode: auto                 # auto | rename | inplace
 bootstrap_from_resolv_conf: false
@@ -422,7 +422,7 @@ log:
 | запись на месте упала после усечения | `APPLY_FAILED`, повтор с backoff | 2, 10 | `TestApply_fallbackFails`, `TestReconciler_retryApply` |
 | нет прав на `resolv.conf` | `APPLY_FAILED`, desired закоммичен, reconciler повторяет | 2, 6 | `TestService_Add_applyFails`, `TestReconciler_retryApply` |
 | файл стал симлинком между проверкой и apply | `APPLY_FAILED`, цель симлинка не изменена (`O_NOFOLLOW`) | 9 | `TestService_Add_symlinkRace`, `TestApply_inplaceNoFollow` |
-| обрыв между persist и apply | desired закоммичен, файл старый; на старте desired применяется один раз (Q7) | 2, 4, 5 | `TestApp_startWithDrift` |
+| обрыв между persist и apply | desired закоммичен, файл старый; на старте desired применяется один раз | 2, 4, 5 | `TestApp_startWithDrift` |
 | старт с дрейфом | `Warn`, одно применение desired; дальше `report` — только показ, `enforce` — reapply | 4, 11 | `TestApp_startWithDrift` |
 | клиент отменил запрос посреди записи | протокол доводится до конца, клиент — `DEADLINE_EXCEEDED` | 12 | `TestService_Add_ctxCancelledMidWrite` |
 | `SIGTERM` во время записи | запись завершается, затем остановка; нет `*.tmp` | 12 | `TestApp_shutdown` |
@@ -440,7 +440,7 @@ log:
 | Только периодический опрос файла | Задержка обнаружения до интервала опроса, лишние чтения; rescan оставлен как страховка |
 | `RequiresMountsFor=<backup_dir>` | При несмонтированном резервном диске сервис не стартует, теряется даже чтение (решение 8) |
 | `enforce` по умолчанию | Драться с DHCP-клиентом заказчика по умолчанию опасно (журнал решений `docs/ai-process.md`) |
-| Хранить на диске признак «применено» (Q7a) | Меняет формат состояния ради редкого случая; одно применение на старте решает его без этого |
+| Хранить на диске признак «применено» | Меняет формат состояния ради редкого случая; одно применение на старте решает его без этого |
 | Генерация CLI из proto | Нужен осознанный UX: таблица/JSON, предупреждения, коды выхода (журнал решений) |
 | Повтор apply только при `enforce` | Неудачный apply — наша незавершённая запись; без повтора при `report` файл навсегда остался бы старым |
 | `ListServers` сам фиксирует внешние изменения | Обходит debounce: GET в окне частичной записи зафиксировал бы пустой файл |
@@ -448,15 +448,15 @@ log:
 
 ## Ограничения
 
-- `last_external_change_at` хранится в памяти и теряется при рестарте (Q10).
+- `last_external_change_at` хранится в памяти и теряется при рестарте.
 - Окно гонки: DHCP-клиент, записавший файл между нашим последним чтением (шаг 8) и rename, будет перезаписан, и его изменение не зафиксируется. Окно — от чтения до rename под мьютексом, без fsync состояния внутри; закрыть его полностью без общей с DHCP-клиентом блокировки нельзя.
 - Время фиксации внешнего изменения — debounce (200 мс), в худшем случае `rescan_interval`. `ListServers` при этом уже показывает честный статус.
 - При записи на месте читатели могут на мгновение увидеть пустой или частичный файл — тот же компромисс, что у Debian dhclient-script.
-- Нет аутентификации: доступ ограничен правами unix socket (`0600`, root). TCP-слушатель без TLS (Q5), по умолчанию выключен.
+- Нет аутентификации: доступ ограничен правами unix socket (`0600`, root). TCP-слушатель без TLS, по умолчанию выключен.
 - `ReadWritePaths=/etc` шире, чем нужно; сужение до файла ломает rename.
 - Процессы с `no-reload`, со старым glibc или не-glibc резолвером, а также с `RES_OPTIONS`/`LOCALDOMAIN` могут не увидеть изменения без перезапуска.
 - Сервис не настраивает DHCP-клиент; при повторяющемся дрейфе только подсказывает в логе, как это сделать.
-- Один узел; кластер — следующий этап.
+- Один узел; кластер из двух узлов — в [спеке 0002](../0002-cluster/README.md).
 - Частичная запись на месте с паузой дольше `debounce` будет прочитана в промежуточном состоянии и зафиксирована как внешнее изменение (затем — ещё одно, когда запись закончится). Debounce прячет только паузы короче себя.
 - Bootstrap, у которого после записи primary упала запись backup, оставит после компенсации пустой desired с `generation = 2` (поколение не уменьшаем). Файл он не трогает (пустой desired автоматически не применяется), но импорт и не повторится на следующем старте: статус `DRIFTED`, оператор задаёт серверы явно.
 - Гонка с появлением симлинка в режиме rename: между последним `Lstat` и `rename(2)` остаётся окно (микросекунды), в котором появившийся симлинк будет заменён нашим файлом; цель симлинка не меняется. В режиме на месте это окно закрыто `O_NOFOLLOW`.
@@ -464,35 +464,6 @@ log:
 - Если `resolv.conf` — симлинк в другой каталог, изменения его цели watcher видит только на rescan (смотрим каталог ссылки, не цели); для `UNMANAGED` это лишь задержка статуса.
 - glibc читает значение `nameserver` как C-строку, поэтому `nameserver 1.1.1.1\x00мусор` для него корректна, а для нас — некорректная строка.
 - Сокращённые IPv4 (`127.1`, восьмеричные/шестнадцатеричные формы) glibc принимает через `inet_aton`, а `net/netip` — нет: такие строки показываются как некорректные (`DRIFTED`), хотя резолвер их использует.
-
-## План реализации
-
-| Задача | Содержание | REQ | Коммит(ы) |
-|---|---|---|---|
-| T-0 | таргет рендера диаграмм (позже удалён: `.svg` закоммичены рядом с `.puml`) | — | `build(build): add diagrams target` |
-| T-1 | proto `dnsmgr/v1` (сервисы, сообщения, `ErrorReason`), `buf.yaml`/`buf.gen.yaml`, `api/proto/generate.go`, `gen/`; проверка, принимает ли `string.ip` zone id, иначе CEL-правило | 1, 2, 8 | `feat(api): add dns read and write services` |
-| T-2 | proto `dnsmgr/config/v1`, `gen/` | 12 | `feat(config): add config proto` |
-| T-3 | `atomicwrite`: атомарная замена + запись на месте, FS-интерфейс, тесты §7 | 5, 7, 10 | `feat(atomicwrite): add durable file replacement` |
-| T-4 | `storage`: формат, checksum, две копии, recovery, компенсация с возвратом записанного `State`, `BackupAvailable`, `HealBackup` | 5, 6 | `feat(storage): add two-copy state store with recovery` |
-| — | `/verify` | | |
-| T-5 | `resolvconf`: lossless парсер/рендерер, golden, fuzz | 7, 2 | `feat(resolvconf): add lossless parser and renderer` |
-| T-6 | `resolvfile`: `Lstat`, отпечаток, apply с `apply_mode`, `O_NOFOLLOW`, права; в том же коммите — scope `resolvfile` в скилле `commit`, строка в `go-code-style` §1, правило depguard (stdlib + `atomicwrite`), раскладка в `CLAUDE.md` | 7, 9, 10 | `feat(resolvfile): read and apply resolv.conf` |
-| T-7 | `watcher` + `watchertest` | 3 | `feat(watcher): watch resolv.conf directory with debounce` |
-| T-8 | `reconciler`: цикл `Observe`, политика, backoff, повтор apply, проверка/выравнивание backup, write health | 3, 4, 6, 9 | `feat(reconciler): add drift detection and policies` |
-| — | `/verify` | | |
-| T-9 | `internal/dns`: модель, валидация, `Service` (List/Add/Remove/Observe/Reapply/Bootstrap), защёлка `corrupted` | 1, 2, 3, 6, 8, 9, 11 | `feat(service): add dns server use cases` |
-| T-10 | `handlers/grpc`: хендлеры, `TestErrorMapping` (сейчас `errmap` `TestToStatus_reasons`; код + `ErrorInfo.Reason` + `metadata.generation` для каждой строки), health, интерсепторы, reflection; строка `InvalidServerError` в `go-code-style` §2 | 1, 2, 6, 8, 12 | `feat(grpc): add read and write handlers` |
-| T-11 | загрузка конфига, дефолты, `configs/config.yaml`, `configs/local.yaml` | 12 | `feat(config): load and validate yaml config` |
-| T-12 | `cmd/dnsmgrd`: `app.go`, `flock`, слушатели, сигналы, `systemd/dnsmgrd.service` | 10, 11, 12 | `feat(server): wire dnsmgrd lifecycle and systemd unit` |
-| T-13 | `make run-local` (позже удалён: бинарники запускаются руками, см. `docs/execution.md`): сборка, `configs/local.yaml`, каталоги `./.local/`, сокет `./.local/run/grpc.sock` | 12 | `build(build): run dnsmgrd locally` |
-| — | `/verify` | | |
-| T-14 | `dnsctl`: cobra, `dnsclient`, вывод table/json, ошибки, коды выхода | 1, 13 | `feat(client): add dnsctl list add remove` |
-| — | `/verify` | | |
-| T-15 | `docs/architecture.md`, `configuration.md`, `cli.md`, `failure-scenarios.md` (ручные рецепты обычными командами) | 3, 4, 6, 13 | `docs(docs): add architecture and operations guides` |
-
-Отличия от ориентира промпта (§10.1): `resolvfile` — отдельная задача (Q4); config-proto и загрузка конфига идут со scope `config`, `run-local` — `build`, по таблице scope'ов скилла `commit`.
-
-Новые зависимости (каждая — в allow-лист `depguard` с обоснованием в коммите): `sigs.k8s.io/yaml` (T-11, YAML → JSON) и `buf.build/gen/go/bufbuild/protovalidate` (T-1). Последнее — сгенерированный пакет `buf/validate`, который импортирует `gen/`; `gen/` исключён из линта, но если его импортирует наш код, модуль добавляется в allow-лист.
 
 ## Принятые решения
 
@@ -502,7 +473,7 @@ log:
 | 2026-12-02 | Удаление последнего сервера разрешено: файл без `nameserver` (`generation > 0`) | Это явное намерение оператора; glibc тогда использует локальный сервер |
 | 2026-12-02 | Внешнее изменение фиксируется один раз на каждое новое содержимое (`seenHash`); каждая наша запись ставит `ourHash = seenHash` | Без дедупликации rescan фиксировал бы одно изменение каждые 30 с; без сброса `seenHash` повторная одинаковая запись DHCP после reapply осталась бы незамеченной |
 | 2026-12-02 | Отсутствие файла — отпечаток `absent`, удаление фиксируется как внешнее изменение | Однозначная семантика `delete-create` |
-| 2026-12-02 | После успешной компенсации in-memory = прежние серверы с `generation + 2`; `Store.Save` возвращает фактически записанное | Иначе следующая запись уменьшила бы `generation` на диске (`fs-durability` §3) |
+| 2026-12-02 | После успешной компенсации in-memory = прежние серверы с `generation + 2`; `Store.Save` возвращает фактически записанное | Иначе следующая запись уменьшила бы `generation` на диске |
 | 2026-12-02 | `STATE_CORRUPTED` — защёлка до рестарта | Иначе следующая запись переиспользовала бы `generation` с другим содержимым |
 | 2026-12-02 | `ListServers` не фиксирует внешние изменения и не сигналит reconciler'у | Не обходить debounce при частичной записи |
 | 2026-12-02 | Перед apply файл перечитывается под мьютексом, необработанное внешнее изменение фиксируется | Не потерять изменение DHCP, пришедшее в окне debounce перед нашей записью |
@@ -511,27 +482,26 @@ log:
 | 2026-12-02 | Bootstrap только сохраняет, файл не переписывает; пустой импорт оставляет `generation = 0` | Первый старт не должен ни менять файл, ни защёлкивать пустой desired |
 | 2026-12-02 | Неудачный apply повторяется reconciler'ом при любой политике | Это незавершённая наша запись, а не борьба с DHCP |
 | 2026-12-02 | Проверка симлинка до коммита | Иначе desired разошёлся бы с тем, что вообще можно применить |
-| 2026-12-02 | Дубликаты внутри запроса → `ALREADY_EXISTS`, как в промпте | Не менять смысл REQ-8 без согласования |
-| 2026-12-02 | Имена ключей конфига — как в промпте и скиллах (`drift_policy`, `apply_mode`, `debounce`, …) | Конфиг — публичный контракт, уже названный в промпте |
+| 2026-12-02 | Дубликаты внутри запроса → `ALREADY_EXISTS` | Тот же смысл, что у адреса, который уже есть в desired (REQ-8) |
+| 2026-12-02 | Имена ключей конфига — snake_case, как поля proto (`drift_policy`, `apply_mode`, `debounce`, …) | Конфиг — публичный контракт; одно написание с proto и справочником |
 | 2026-12-02 | `require_mountpoint: true` по умолчанию; `configs/local.yaml` выключает | Пустой каталог на системном диске не должен выдаваться за резервный диск |
 | 2026-12-02 | Права сокета `0600` по умолчанию; `flock` на `state_dir` | Нет аутентификации; два экземпляра перемешали бы `generation` |
 | 2026-12-02 | `ReadWritePaths=-<backup_dir>` (с `-`) | Иначе юнит не стартует без каталога backup, что противоречит решению 8 |
-| 2026-12-02 | Debounce — в watcher (он получатель событий fsnotify), в reconciler идёт сигнал в канал ёмкостью 1 | Согласует раскладку `CLAUDE.md` и `go-code-style` §4 |
+| 2026-12-02 | Debounce — в watcher (он получатель событий fsnotify), в reconciler идёт сигнал в канал ёмкостью 1 | Пачка событий одной записи даёт одно наблюдение, а reconciler не теряет сигнал, пока занят |
 | 2026-12-02 | Параметры backoff — константы (1 с, ×2, 5 мин) | Не раздувать конфиг до появления реальной потребности |
 | 2026-12-02 | Интерсепторы пишем сами, без `go-grpc-middleware` | Меньше зависимостей |
 | 2026-12-02 | Коды выхода CLI: ответ сервера `InvalidArgument` → `1`, локальная ошибка разбора → `2` | `2` — только то, что CLI обнаружил сам, до вызова сервера |
-| 2026-12-02 | Диаграммы — только `.puml`; `.svg` рендерит пользователь | рендерера в окружении агента не было |
-| 2026-12-05 | `.svg` отрисованы один раз и закоммичены рядом с `.puml`, таргет рендера удалён | GitHub не показывает PlantUML; рендер в проекте не нужен |
-| 2026-12-02 | `DnsServer.address` валидируется встроенным `string.ip` без CEL | Проверено на protovalidate-go v1.4.1: `fe80::1%eth0` принимается, `foo` и пустая строка отклоняются (T-1) |
-| 2026-12-02 | `ErrorReason` без префикса `ERROR_REASON_` у значений (кроме нулевого), `buf:lint:ignore ENUM_VALUE_PREFIX` | Имена значений заданы промптом и идут в `ErrorInfo.reason` (AIP-193) |
+| 2026-12-05 | Диаграммы — `.puml` и отрисованный `.svg` рядом | GitHub не показывает PlantUML |
+| 2026-12-02 | `DnsServer.address` валидируется встроенным `string.ip` без CEL | Проверено на protovalidate-go v1.4.1: `fe80::1%eth0` принимается, `foo` и пустая строка отклоняются |
+| 2026-12-02 | `ErrorReason` без префикса `ERROR_REASON_` у значений (кроме нулевого), `buf:lint:ignore ENUM_VALUE_PREFIX` | Значения идут в `ErrorInfo.reason`, где по AIP-193 нужен голый UPPER_SNAKE_CASE |
 | 2026-12-02 | Категория `buf lint` — `STANDARD` | В buf v2 так называется бывший `DEFAULT` |
-| 2026-12-02 | Новая `schema_version` → отказ старта, а не «копия невалидна» | Откат бинарника — не порча; старт с пустым desired стёр бы настройки следующей записью (`fs-durability` §3) |
+| 2026-12-02 | Новая `schema_version` → отказ старта, а не «копия невалидна» | Откат бинарника — не порча; старт с пустым desired стёр бы настройки следующей записью |
 | 2026-12-02 | Нечитаемая копия не переписывается; нет валидной копии и есть нечитаемая → отказ старта | `EIO`/`EACCES` не доказывает порчу; иначе запись `generation 1` затёрла бы уцелевшие настройки |
 | 2026-12-02 | Backup читается на старте, если файл открывается, даже без права записи; выравнивается — только если доступен на запись | REQ-5 «на старте читаются обе»; read-only backup — всё ещё источник для восстановления |
 | 2026-12-02 | Перед каждой записью и выравниванием store читает backup; `generation` backup > загруженного → `ErrStateCorrupted` (защёлка), рестарт загружает backup | Старт с пустым системным диском и поздно смонтированным backup иначе затёр бы backup меньшим `generation`; автоматическая подмена desired на лету сложнее и не нужна для редкого сценария |
 | 2026-12-02 | Primary переименован без `fsync` каталога (`atomicwrite.ErrNotDurable`) → компенсирующая запись | После рестарта отклонённое клиенту изменение иначе вернулось бы |
 | 2026-12-02 | `atomicwrite.Replace` отказывает, если цель — не обычный файл (`ErrNotRegular`) | `Lstat` симлинка даёт `0777`: гонка с появлением симлинка превращала `resolv.conf` в world-writable файл |
-| 2026-12-02 | При равном `generation` и разном содержимом backup тоже уходит в `.corrupt-<ts>` перед перезаписью; имена `.corrupt-<ts>` не перезаписываются (суффикс `-N`) | `fs-durability` §4: невалидную копию никогда не удаляем |
+| 2026-12-02 | При равном `generation` и разном содержимом backup тоже уходит в `.corrupt-<ts>` перед перезаписью; имена `.corrupt-<ts>` не перезаписываются (суффикс `-N`) | Невалидную копию никогда не удаляем: она может оказаться единственной уцелевшей |
 | 2026-12-02 | `node_id` из конфига пишется в каждую копию; `max_len` 64 (`HOST_NAME_MAX`) | Дефолт — hostname; база для кластерной стадии |
 | 2026-12-02 | `max_servers` — `optional uint32` | Явный `0` иначе неотличим от «не задан» и молча стал бы `3` |
 | 2026-12-02 | Перед записью store проверяет обе копии, не только backup: нечитаемый primary тоже блокирует запись (`Internal`) | Иначе primary с бо́льшим `generation`, не прочитанный на старте из-за `EIO`, был бы затёрт меньшим |
@@ -541,31 +511,28 @@ log:
 | 2026-12-02 | Строка `nameserver` с CRLF — некорректная (`\r` входит в значение, glibc её отбрасывает); наши строки всегда с `\n` | Иначе `IN_SYNC` при фактически пустом списке DNS; `\r` в наших строках сделал бы их невидимыми для glibc |
 | 2026-12-02 | `resolvconf.Parse` отказывает только на входе > 1 MiB | Защита памяти; такой файл — не конфигурация |
 | 2026-12-02 | `nameserver` без значения после пробела/таба удаляется при apply; голое `nameserver` (без пробела) — не директива и сохраняется | Так их видит glibc (`MATCH` требует пробел или таб) |
-| 2026-12-03 | `resolvfile.Apply`: запись, у которой не удался только `fsync` каталога (`ErrNotDurable`), считается успешной с `Warn` | Содержимое уже на месте и видно резолверу; после рестарта дрейф довёл бы apply (Q7) |
+| 2026-12-03 | `resolvfile.Apply`: запись, у которой не удался только `fsync` каталога (`ErrNotDurable`), считается успешной с `Warn` | Содержимое уже на месте и видно резолверу; после рестарта дрейф довёл бы apply (применение один раз на старте) |
 | 2026-12-03 | В режиме `auto` каждый apply сначала пробует rename, fallback на месте — при `EBUSY`/`EXDEV`, а также при `EROFS` на создании временного файла; `Warn` один раз за процесс | Bind mount может исчезнуть без рестарта; лишний `rename` дёшев; `docker --read-only` оставляет bind-mounted `resolv.conf` доступным на запись при read-only `/etc` |
 | 2026-12-03 | `resolvfile.Read` открывает файл с `O_NONBLOCK` (и `O_NOFOLLOW`, если `Lstat` не видел симлинк) и проверяет тип по открытому дескриптору; не обычный файл → ошибка | `Read` идёт под мьютексом сервиса: FIFO, подменённый после `Lstat`, повесил бы все записи; симлинк, подменённый после `Lstat`, не читается как наш файл |
 | 2026-12-03 | `Observation.FileExists = false` только при отсутствии файла (`ENOENT`, битый симлинк); нечитаемый файл — `UNKNOWN` с причиной и `FileExists = true` | Старт и `enforce` пересоздают только отсутствующий файл, а не перетирают существующий, который не смогли прочитать |
 | 2026-12-03 | Backoff reconciler'а — два независимых: для `enforce` против перезаписи и для повтора нашего неудавшегося apply; «тишина» для сброса считается от позднего из (последнее внешнее изменение, последний наш reapply) | Иначе 5 минут нашего же ожидания на потолке считались тишиной, и задержка сбрасывалась в 1 с посреди борьбы с DHCP; успешный повтор apply не должен держать раздутой задержку `enforce` |
 | 2026-12-03 | Подсказка о DHCP-клиентах в `Warn` — только при повторной перезаписи файла извне; повтор неудавшегося apply логируется со своей ошибкой | Иначе при `chattr +i` оператора отправили бы искать DHCP |
-| 2026-12-03 | Применение один раз на старте (Q7) решается по первому **успешному** `Observe`, а не только по самому первому | Временная ошибка чтения на старте иначе навсегда оставила бы недоведённый apply при `report` |
+| 2026-12-03 | Применение один раз на старте решается по первому **успешному** `Observe`, а не только по самому первому | Временная ошибка чтения на старте иначе навсегда оставила бы недоведённый apply при `report` |
 | 2026-12-03 | Watcher заново добавляет watch каталога на каждом rescan | fsnotify молча снимает watch при `IN_IGNORED`/`IN_UNMOUNT` (перемонтирование) |
 | 2026-12-03 | Watcher шлёт сигнал сразу после установки watch и на каждый rescan; потерянный каталог снимается с watch и переустанавливается на rescan | Изменение между стартовым `Observe` и установкой watch не теряется; inotify-watch на удалённый каталог мёртв |
 | 2026-12-03 | Ошибка fsnotify (в т.ч. `ErrEventOverflow`) → сигнал без debounce | События уже потеряны, ждать нечего |
-| 2026-12-03 | На старте «не совпадает с desired» включает отсутствующий файл при `generation > 0`: он тоже создаётся один раз (Q7) | Обрыв между persist и apply мог оставить файл удалённым так же, как старым |
-| 2026-12-03 | `TestService_Observe/own_write`, `_noDNS`, `_listDuringPartialWrite`, `_externalAfterOwn` и `TestReconciler_enforce` «по режимам» (watcher + reconciler + сервис на `t.TempDir()`) проверяют отпечатки, а их ведёт `dns.Service`: эти тесты идут в T-9 вместе с сервисом; в T-8 reconciler тестируется на фейке сервиса | Решение принимает reconciler, факт изменения — сервис; тест на фейке не доказал бы работу отпечатков |
+| 2026-12-03 | На старте «не совпадает с desired» включает отсутствующий файл при `generation > 0`: он тоже создаётся один раз | Обрыв между persist и apply мог оставить файл удалённым так же, как старым |
 | 2026-12-03 | Запись на месте открывает файл с `O_NONBLOCK` и проверяет тип по дескриптору | FIFO, подменённый после `Lstat`, иначе повесил бы запись под мьютексом сервиса |
 | 2026-12-03 | Fallback на месте не выполняется после `ErrNotDurable`, какой бы errno ни дал `fsync` каталога | Содержимое уже на месте; иначе `EROFS` после remount-ro превратил бы успешную запись в `APPLY_FAILED` |
 | 2026-12-03 | Один таймер на оба backoff; уже взведённый таймер перевзводится, если новый повтор должен сработать раньше | Иначе повтор неудавшегося apply ждал бы до 5 минут за ожиданием `enforce` |
-| 2026-12-03 | Домен читает файл через свой порт `dns.ResolvFile` (снимок уже разобран: nameserver'ы, некорректные строки, отпечаток); адаптер `internal/dnsfile` склеивает `resolvfile` и `resolvconf` | `internal/dns` остаётся без зависимостей, как в таблице компонентов |
 | 2026-12-03 | Шаг 4 потока записи (precheck backup) выполняет сам `Store.Save` | Иначе проба записи на backup делалась бы дважды на каждый запрос |
-| 2026-12-03 | Повтор адреса в `remove` → `InvalidArgument` (`InvalidServerError`) | В `add` повтор — `ALREADY_EXISTS` по промпту; для `remove` смысла «уже есть» нет, а молча схлопывать повтор нельзя |
+| 2026-12-03 | Повтор адреса в `remove` → `InvalidArgument` (`InvalidServerError`) | В `add` повтор — `ALREADY_EXISTS` (REQ-8); для `remove` смысла «уже есть» нет, а молча схлопывать повтор нельзя |
 | 2026-12-03 | Если на шаге 8 файл не читается, apply не выполняется: `APPLY_FAILED`, повтор reconciler'ом | Нельзя рендерить поверх содержимого, которое не удалось прочитать: потеряли бы `search`/`options` |
-| 2026-12-03 | `status_reason` и сообщения ошибок — на английском | Код, логи и сообщения API — английские по `CLAUDE.md`; русский — в документации и комментариях proto |
-| 2026-12-03 | Дефолты конфига — один `Config`-шаблон в `cmd/dnsmgrd`, поверх него `proto.Merge` пользовательского файла; затем `protovalidate` | Заданное в файле, даже `0` или `false`, перекрывает дефолт: явный `max_servers: 0` отклоняется валидацией, а не превращается в 3 |
+| 2026-12-03 | `status_reason` и сообщения ошибок — на английском | Код, логи и сообщения API — английские, как идентификаторы; русский — в документации и комментариях proto |
 | 2026-12-04 | Тесты отпечатков (своя запись, no-dns, внешняя запись после нашей, частичная запись при GET) — на уровне `dns.Service` (`TestService_Observe/*`, `TestService_listDuringPartialWrite`); связку watcher + reconciler + сервис по режимам DHCP проверяет `TestReconciler_enforceModes` | Факт изменения определяет сервис; стековый тест дублировал бы его медленнее и с `Eventually` |
-| 2026-12-04 | Применение один раз на старте (Q7) пропускается, если файл — наше собственное содержимое (`Observation.OwnContent`: то, что сервис записал или импортировал bootstrap'ом) | REQ-11 «файл не переписывается» важнее Q7: после импорта доводить нечего. При `enforce` дрейф импорта (MAXNS, некорректная строка) применяется по политике |
+| 2026-12-04 | Применение один раз на старте пропускается, если файл — наше собственное содержимое (`Observation.OwnContent`: то, что сервис записал или импортировал bootstrap'ом) | REQ-11 «файл не переписывается» важнее применения на старте: после импорта доводить нечего. При `enforce` дрейф импорта (MAXNS, некорректная строка) применяется по политике |
 | 2026-12-04 | В маппинге ошибок `STATE_CORRUPTED` и `APPLY_FAILED` проверяются первыми | Их ошибки оборачивают и причину (`BACKUP_UNAVAILABLE`, симлинк): клиент должен узнать, что изменение закоммичено или запись заблокирована |
-| 2026-12-04 | Для `STATE_CORRUPTED`, `APPLY_FAILED`, `BACKUP_UNAVAILABLE`, `RESOLV_CONF_UNMANAGED` сообщение клиенту — константа; подробности — в логе | Пути и ошибки ОС не уходят клиенту (`go-code-style` §2) |
+| 2026-12-04 | Для `STATE_CORRUPTED`, `APPLY_FAILED`, `BACKUP_UNAVAILABLE`, `RESOLV_CONF_UNMANAGED` сообщение клиенту — константа; подробности — в логе | Пути и ошибки ОС не уходят клиенту |
 | 2026-12-04 | Write health стартует `NOT_SERVING` до первой проверки backup и сразу падает, когда запись получила `BACKUP_UNAVAILABLE` или `STATE_CORRUPTED`; возвращается периодической проверкой | Иначе health врал бы до `rescan_interval` |
 | 2026-12-04 | Отменённый до persist запрос отклоняется (`context.Canceled`/`DeadlineExceeded`); с persist — доводится | Клиент, ушедший до коммита, иначе получил бы `ALREADY_EXISTS` на повтор того, чего не видел |
 | 2026-12-04 | Пустой запрос отклоняется и доменом (`ErrNoServers` → `InvalidArgument` на `servers`) | Не полагаться только на protovalidate |
@@ -573,30 +540,20 @@ log:
 | 2026-12-04 | Перед приёмом запросов `dnsmgrd` один раз читает файл (`Observe`) | Иначе первая запись приняла бы ещё не обработанное внешнее изменение за исходное состояние |
 | 2026-12-04 | Ошибка создания fsnotify-watcher'а (лимиты inotify) завершает `dnsmgrd` с кодом 1; systemd перезапускает (`Restart=on-failure`) | Без watcher'а внешние изменения видны только на rescan; лучше громко упасть |
 | 2026-12-04 | Длительности из конфига заменяют дефолт целиком, а не сливаются с ним | `proto.Merge` сливает `Duration` по полям: `debounce: 1s` давал 1.2 с |
-| 2026-12-04 | Пустой desired никогда не применяется автоматически (enforce, Q7, `Reapply`) поверх файла с nameserver'ами; стереть все DNS можно только явным `remove`, его незавершённый apply доводится | На диске пустой desired после отката импорта bootstrap (`generation = 2`) неотличим от осознанного «удалить все»; автоматическое применение стёрло бы DNS от DHCP (REQ-11) |
+| 2026-12-04 | Пустой desired никогда не применяется автоматически (enforce, применение на старте, `Reapply`) поверх файла с nameserver'ами; стереть все DNS можно только явным `remove`, его незавершённый apply доводится | На диске пустой desired после отката импорта bootstrap (`generation = 2`) неотличим от осознанного «удалить все»; автоматическое применение стёрло бы DNS от DHCP (REQ-11) |
 | 2026-12-04 | `Reapply` на симлинке с нечитаемой целью — не ошибка, а `UNMANAGED` | Иначе reconciler бесконечно повторял бы «неудачный apply» чужого файла |
 | 2026-12-04 | `dnsctl --timeout` ≤ 0 — ошибка использования (код 2) | Иначе запрос отваливался бы мгновенно с сообщением «запись могла примениться» |
-| 2026-12-04 | Ответы `ListServers`/`AddServers`/`RemoveServers` — одно поле `DnsState state = 1` вместо семи продублированных полей (ломающее изменение, релиза не было) | Решение пользователя при рефакторинге: одна модель ответа, без дублирования в proto, хендлере и клиенте |
-| 2026-12-04 | Дефолты конфига — встроенный `default_config.yaml`; он и файл пользователя сливаются как YAML-карты, ключ без значения (null) берёт дефолт; `configs/config.yaml` удалён | Решение пользователя при рефакторинге: одно место дефолтов, без ручной починки `Duration` после `proto.Merge` |
-| 2026-12-04 | Пустая строка в конфиге берёт дефолт, как null; ключи принимаются и в lowerCamelCase (`maxServers`), один ключ в двух написаниях — ошибка | Так работало до перехода на слияние карт: у строковых полей proto3 нет признака «задано», `proto.Merge` их пропускал; protojson принимал JSON-имена |
-| 2026-12-04 | `dnsmgrd` на cobra: `-h` выходит с кодом 0, флаги только в форме `--config` (одинарный дефис не принимается), лишний позиционный аргумент — ошибка использования (код 2). Ошибки после загрузки конфига идут в настроенный логгер (`cannot start`, `stopped with an error`), до неё — строкой в stderr | Решение пользователя перейти на cobra; поведение — стандартное для cobra/pflag, проверено в `TestRootCmd_*` |
-| 2026-12-04 | Адаптер `internal/dnsfile` убран: `dns.ResolvFile` реализует `resolvfile.File` (чтение + разбор через `resolvconf`); `Fingerprint` и `Absent` объявлены один раз, в `internal/dns` | Решение пользователя при рефакторинге: один файл обслуживали четыре места, `Absent` был объявлен дважды |
+| 2026-12-04 | Ответы `ListServers`/`AddServers`/`RemoveServers` — одно поле `DnsState state = 1` вместо семи продублированных полей (ломающее изменение, релиза не было) | Одна модель ответа, без дублирования в proto, хендлере и клиенте |
+| 2026-12-04 | Дефолты конфига — встроенный `default_config.yaml`; он и файл пользователя сливаются как YAML-карты, ключ без значения (null) берёт дефолт; `configs/config.yaml` удалён | Одно место дефолтов; заданное в файле, даже `0` или `false`, перекрывает дефолт, а `Duration` не сливается по полям |
+| 2026-12-04 | Пустая строка в конфиге берёт дефолт, как null; ключи принимаются и в lowerCamelCase (`maxServers`), один ключ в двух написаниях — ошибка | У строковых полей proto3 нет признака «задано», поэтому пустая строка не может перекрыть дефолт; protojson и так принимает JSON-имена |
+| 2026-12-04 | `dnsmgrd` на cobra: `-h` выходит с кодом 0, флаги только в форме `--config` (одинарный дефис не принимается), лишний позиционный аргумент — ошибка использования (код 2). Ошибки после загрузки конфига идут в настроенный логгер (`cannot start`, `stopped with an error`), до неё — строкой в stderr | Поведение — стандартное для cobra/pflag, одинаковое с `dnsctl`; проверено в `TestRootCmd_*` |
+| 2026-12-04 | `dns.ResolvFile` реализует `resolvfile.File` (чтение + разбор через `resolvconf`); `Fingerprint` и `Absent` объявлены один раз, в `internal/dns` | Один порт домена к файлу без промежуточного адаптера |
 | 2026-12-02 | `debounce` ∈ (0, 10 с], `rescan_interval` ∈ [1 с, 1 ч] | Защита от опечаток в конфиге; спека диапазоны не задавала |
 | 2026-12-02 | Новый файл при записи на месте получает ровно `perm` (явный `chmod`) и `fsync` каталога | `OpenFile` применяет umask: при `UMask=0077` `resolv.conf` стал бы `0600` |
-
-## Закрытые вопросы
-
-Все рекомендации приняты пользователем 2026-12-02.
-
-| # | Вопрос | Решение |
-|---|---|---|
-| Q1 | `UNMANAGED` — отдельный `SyncStatus`? | Да, `SYNC_STATUS_UNMANAGED` |
-| Q2 | Форма ответов write-методов, константы API | Те же поля и номера, что у `ListServersResponse`, отдельными сообщениями (2026-12-04 пользователь заменил на общее сообщение `DnsState` в поле `state = 1` всех трёх ответов); `ErrorInfo.domain = "dnsmgr.yadro.com"`; `max_items: 3` в запросах |
-| Q3 | Новые REQ-12, REQ-13 | Приняты |
-| Q4 | Пакет `internal/resolvfile`, scope `resolvfile` | Принято; обновления границ, depguard, раскладки и scope — в коммите T-6 |
-| Q5 | TCP без TLS | TCP выключен по умолчанию, без TLS, `Warn` при включении; TLS — с кластером |
-| Q6 | systemd | `WantsMountsFor=` (systemd ≥ 256); на более старом systemd — `After=<mount unit>` без `Requires=`, комментарием в юните |
-| Q7 | Незавершённый apply после рестарта | (b): на старте при `generation > 0` и дрейфе desired применяется один раз при любой политике |
-| Q8 | Дополнительные классы адресов | unspecified, multicast, IPv4-mapped IPv6 → `InvalidArgument` |
-| Q9 | `max_servers` | Валидация `1..3` в конфиге |
-| Q10 | `last_external_change_at` на диске | Не хранить; ограничение задокументировано |
+| 2026-12-02 | `UNMANAGED` — отдельный `SyncStatus` | Симлинк — не дрейф: файл чужой, и бороться с ним нельзя |
+| 2026-12-02 | `ErrorInfo.domain = "dnsmgr.yadro.com"`; в запросах `max_items: 3` | Стабильный домен для машинного разбора ошибок; больше трёх серверов glibc не использует |
+| 2026-12-02 | TCP-слушатель выключен по умолчанию, без TLS, с `Warn` при включении | Без аутентификации TCP опасен; клиентский путь — unix-сокет `0600` |
+| 2026-12-02 | Незавершённый apply после рестарта: на старте при `generation > 0` и дрейфе desired применяется один раз при любой политике | Падение между persist и apply иначе оставило бы файл старым при `report` навсегда |
+| 2026-12-02 | Unspecified, multicast и IPv4-mapped IPv6 → `InvalidArgument` | Такие адреса не годятся резолверу как nameserver |
+| 2026-12-02 | `max_servers` проверяется в конфиге в пределах `1..3` | Больше трёх glibc не использует (`MAXNS`) |
+| 2026-12-02 | `last_external_change_at` не хранится на диске | Меняет формат состояния ради поля, которое после рестарта и так неизвестно; ограничение описано |
