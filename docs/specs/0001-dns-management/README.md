@@ -469,7 +469,7 @@ log:
 
 | Задача | Содержание | REQ | Коммит(ы) |
 |---|---|---|---|
-| T-0 | таргет `make diagrams` (plantuml -tsvg, вне `make check`) | — | `build(build): add diagrams target` |
+| T-0 | таргет рендера диаграмм (позже удалён: `.svg` закоммичены рядом с `.puml`) | — | `build(build): add diagrams target` |
 | T-1 | proto `dnsmgr/v1` (сервисы, сообщения, `ErrorReason`), `buf.yaml`/`buf.gen.yaml`, `api/proto/generate.go`, `gen/`; проверка, принимает ли `string.ip` zone id, иначе CEL-правило | 1, 2, 8 | `feat(api): add dns read and write services` |
 | T-2 | proto `dnsmgr/config/v1`, `gen/` | 12 | `feat(config): add config proto` |
 | T-3 | `atomicwrite`: атомарная замена + запись на месте, FS-интерфейс, тесты §7 | 5, 7, 10 | `feat(atomicwrite): add durable file replacement` |
@@ -520,7 +520,7 @@ log:
 | 2026-12-02 | Параметры backoff — константы (1 с, ×2, 5 мин) | Не раздувать конфиг до появления реальной потребности |
 | 2026-12-02 | Интерсепторы пишем сами, без `go-grpc-middleware` | Меньше зависимостей |
 | 2026-12-02 | Коды выхода CLI: ответ сервера `InvalidArgument` → `1`, локальная ошибка разбора → `2` | `2` — только то, что CLI обнаружил сам, до вызова сервера |
-| 2026-12-02 | Диаграммы — только `.puml`; `.svg` рендерит пользователь | plantuml в окружении агента не установлен |
+| 2026-12-02 | Диаграммы — только `.puml`; `.svg` рендерит пользователь | рендерера в окружении агента не было. Пересмотрено 2026-12-05: `.svg` отрисованы один раз и закоммичены рядом с `.puml`, рендер в проекте не нужен |
 | 2026-12-02 | `DnsServer.address` валидируется встроенным `string.ip` без CEL | Проверено на protovalidate-go v1.4.1: `fe80::1%eth0` принимается, `foo` и пустая строка отклоняются (T-1) |
 | 2026-12-02 | `ErrorReason` без префикса `ERROR_REASON_` у значений (кроме нулевого), `buf:lint:ignore ENUM_VALUE_PREFIX` | Имена значений заданы промптом и идут в `ErrorInfo.reason` (AIP-193) |
 | 2026-12-02 | Категория `buf lint` — `STANDARD` | В buf v2 так называется бывший `DEFAULT` |

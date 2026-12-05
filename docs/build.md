@@ -59,7 +59,6 @@ make docker-test GO_PKGS=./internal/storage/...
 | `make gogen` | `go generate ./...` |
 | `make gogen-check` | `gogen`, затем проверка, что `gen/`, `docs/gen/` и моки закоммичены |
 | `make clean-gen` | удалить `gen/` и `docs/gen/` |
-| `make diagrams` | `.puml` → `.svg`, если установлен plantuml |
 | `make clean` | удалить `bin/`, coverage и `.local/` |
 | `make docker-<target>` | любой таргет в контейнере с тулчейном, например `make docker-check` |
 | `make docker-image` / `make docker-clean` | собрать образ тулчейна / удалить образ и volume с кешем |
