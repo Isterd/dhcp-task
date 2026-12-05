@@ -231,6 +231,11 @@ TLS и аутентификации нет, при старте в логе `War
 | `resolv.conf keeps being rewritten, backing off` | Warn | `enforce` борется с DHCP-клиентом; в `hint` — как его настроить |
 | `resolv.conf differs from desired at startup, applying once` | Warn | на старте файл не совпал с desired и был переписан один раз |
 | `writes not accepted` / `writes accepted` | Warn / Info | изменился write health; `writes not accepted yet` (Info) — главный кластера опрашивает ведомых после старта |
+| `writes open after polling followers` | Info | главный кластера опросил ведомых и открыл запись |
+| `startup without followers` | Warn | главный открыл запись по `startup_peer_timeout`, не дождавшись ведомых из `missing` |
+| `replicated state taken` | Info | узел принял состояние главного (или главный — ведомого на старте) |
+| `cannot take the replicated state` / `replicated state taken, applying it failed` | Warn | не удалось сохранить чужое состояние / сохранено, но `resolv.conf` не записан |
+| `request failed upstream` | Info | ведомый вернул клиенту ошибку главного как есть |
 | `follower did not take the state` | Warn | главный не смог отправить состояние ведомому; тот догонит сам |
 | `peer is not a follower` / `peer is not a primary` | Error | неверные роли в кластере, например два главных |
 | `follower is ahead of primary` / `primary is behind follower` | Error | у ведомого `generation` больше, чем у главного: главный стартовал без него, desired разошлись |

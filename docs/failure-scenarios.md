@@ -70,5 +70,5 @@ dnsctl add 10.0.0.1 10.0.0.2                     # desired задан, generatio
 | дрейф на ведомом | `dc exec node-b sh -c 'echo "nameserver 9.9.9.9" > /data/etc/resolv.conf'` | в `list` обоих узлов `node-b` — `DRIFTED`, `node-a` — `IN_SYNC` |
 | главный потерял состояние | `dc stop node-a`, `dc run --rm --entrypoint sh node-a -c 'rm -rf /data/state /backup/dnsmgr'`, `dc start node-a` | главный забирает состояние ведомого до открытия записи: `generation` как у ведомого |
 | ведомый не отвечает на старте главного | `dc stop node-b`, `dc restart node-a`, сразу `dc exec node-a dnsctl add 9.9.9.9` | сначала «the cluster primary cannot take the write now»; через `startup_peer_timeout` (30 с) запись открыта, `Warn` «startup without followers» |
-| оба узла `primary` | в `deploy/compose/node-b.yaml` `role: primary`, `make demo-up` | рассылка и стартовый опрос отклоняются, в логе обоих узлов `Error` «peer is not a follower» |
+| оба узла `primary` | в `deploy/compose/node-b.yaml` `role: primary`, `dc restart node-b`, `dc exec node-a dnsctl add 1.1.1.1`; потом верните файл (`git checkout deploy/compose/node-b.yaml`) и снова `dc restart node-b` | в логе обоих узлов `Error` «peer is not a follower»: у `node-b` — на стартовом опросе, у `node-a` — на рассылке после записи |
 
