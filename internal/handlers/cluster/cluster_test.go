@@ -233,6 +233,7 @@ func TestClusterHandler_PushState(t *testing.T) {
 
 	t.Run("corrupted", func(t *testing.T) {
 		t.Parallel()
+
 		svc := &replica{st: state(2), adoptErr: dns.ErrStateCorrupted}
 
 		_, err := push(t, node(svc, cluster.RoleFollower, nil), state(5, srv1))
