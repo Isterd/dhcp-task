@@ -39,6 +39,7 @@ var (
 	errDowngrade      = errors.New("state copy written by a newer dnsmgr")
 	errConflict       = errors.New("same generation, different content")
 	errNoFreeName     = errors.New("no free name to set the copy aside")
+	errNotNewer       = errors.New("committed state is not newer than the loaded one")
 )
 
 type FS interface {
@@ -143,48 +144,23 @@ func (s *Store) Load(ctx context.Context) (dns.State, error) {
 // it; after dns.ErrStateCorrupted the state is unusable. A failed backup write
 // is rolled back with generation cur+2.
 func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (dns.State, error) {
-	if err := ctx.Err(); err != nil {
-		return cur, fmt.Errorf("save state: %w", err)
-	}
+	return s.persist(ctx, cur, s.stamp(servers, cur.Generation+1), s.compensate)
+}
 
-	skip, err := s.precheck(ctx, cur)
-	if err != nil {
-		return cur, err
-	}
-
-	next := s.stamp(servers, cur.Generation+1)
-	if err := s.ensureStateDir(); err != nil {
-		return cur, fmt.Errorf("write primary state: %w", err)
-	}
-
-	if err := s.writeCopy(s.PrimaryPath(), next); err != nil {
-		err = fmt.Errorf("write primary state: %w", err)
-		if errors.Is(err, atomicwrite.ErrNotDurable) {
-			return s.compensate(cur, next, err)
-		}
-
-		return cur, err
-	}
-
-	if skip != nil {
-		s.log.Warn(
-			"backup unavailable, state written to primary only",
-			logattr.Generation, next.Generation,
-			logattr.Err, skip,
-		)
-
-		return next, nil
-	}
-
-	if err := s.writeCopy(s.BackupPath(), next); err != nil {
-		return s.compensate(
-			cur,
-			next,
-			fmt.Errorf("%w: write backup: %w", dns.ErrBackupUnavailable, err),
+// Commit writes next as is: a state committed by another node keeps its
+// generation, node and time. A failed write puts cur back instead of
+// compensating with a new generation, which this node must never create.
+func (s *Store) Commit(ctx context.Context, cur, next dns.State) (dns.State, error) {
+	if next.Generation <= cur.Generation {
+		return cur, fmt.Errorf(
+			"commit generation %d over %d: %w",
+			next.Generation,
+			cur.Generation,
+			errNotNewer,
 		)
 	}
 
-	return next, nil
+	return s.persist(ctx, cur, next.Clone(), s.restore)
 }
 
 // HealBackup catches the backup up with cur. dns.ErrStateCorrupted means the
@@ -222,6 +198,55 @@ func (s *Store) HealBackup(ctx context.Context, cur dns.State) error {
 	)
 
 	return nil
+}
+
+// rollback undoes a write that failed after the primary copy changed;
+// backupReplaced means the backup holds next, though not durably.
+type rollback func(cur, rejected dns.State, cause error, backupReplaced bool) (dns.State, error)
+
+func (s *Store) persist(ctx context.Context, cur, next dns.State, undo rollback) (dns.State, error) {
+	if err := ctx.Err(); err != nil {
+		return cur, fmt.Errorf("save state: %w", err)
+	}
+
+	skip, err := s.precheck(ctx, cur)
+	if err != nil {
+		return cur, err
+	}
+
+	if err := s.ensureStateDir(); err != nil {
+		return cur, fmt.Errorf("write primary state: %w", err)
+	}
+
+	if err := s.writeCopy(s.PrimaryPath(), next); err != nil {
+		err = fmt.Errorf("write primary state: %w", err)
+		if errors.Is(err, atomicwrite.ErrNotDurable) {
+			return undo(cur, next, err, false)
+		}
+
+		return cur, err
+	}
+
+	if skip != nil {
+		s.log.Warn(
+			"backup unavailable, state written to primary only",
+			logattr.Generation, next.Generation,
+			logattr.Err, skip,
+		)
+
+		return next, nil
+	}
+
+	if err := s.writeCopy(s.BackupPath(), next); err != nil {
+		return undo(
+			cur,
+			next,
+			fmt.Errorf("%w: write backup: %w", dns.ErrBackupUnavailable, err),
+			errors.Is(err, atomicwrite.ErrNotDurable),
+		)
+	}
+
+	return next, nil
 }
 
 func (s *Store) backupSub() string { return filepath.Join(s.cfg.BackupDir, backupSubdir) }
@@ -310,7 +335,7 @@ func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
 
 // compensate writes cur's servers with a generation above the rejected one,
 // so a restart cannot bring the rejected change back.
-func (s *Store) compensate(cur, rejected dns.State, cause error) (dns.State, error) {
+func (s *Store) compensate(cur, rejected dns.State, cause error, _ bool) (dns.State, error) {
 	back := s.stamp(cur.Servers, rejected.Generation+1)
 	if err := s.writeCopy(s.PrimaryPath(), back); err != nil {
 		s.log.Error(
@@ -336,6 +361,43 @@ func (s *Store) compensate(cur, rejected dns.State, cause error) (dns.State, err
 	)
 
 	return back, cause
+}
+
+// restore puts cur back byte for byte. The rejected state is not wrong, only
+// not written everywhere, so its generation may come again later.
+func (s *Store) restore(cur, rejected dns.State, cause error, backupReplaced bool) (dns.State, error) {
+	paths := []string{s.PrimaryPath()}
+	if backupReplaced {
+		paths = append(paths, s.BackupPath())
+	}
+
+	for _, path := range paths {
+		if err := s.writeCopy(path, cur); err != nil {
+			s.log.Error(
+				"restoring a state copy failed, state copies diverged",
+				logattr.Path, path,
+				"rejected_generation", rejected.Generation,
+				logattr.Err, err,
+			)
+
+			return dns.State{}, fmt.Errorf(
+				"%w: %w; restore %s: %w",
+				dns.ErrStateCorrupted,
+				cause,
+				path,
+				err,
+			)
+		}
+	}
+
+	s.log.Warn(
+		"write failed, previous state restored",
+		"rejected_generation", rejected.Generation,
+		logattr.Generation, cur.Generation,
+		logattr.Err, cause,
+	)
+
+	return cur, cause
 }
 
 func (s *Store) stamp(servers []netip.Addr, gen uint64) dns.State {

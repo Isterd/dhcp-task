@@ -1135,3 +1135,114 @@ func TestStore_HealBackup(t *testing.T) {
 		require.ErrorIs(t, err, dns.ErrBackupUnavailable)
 	})
 }
+
+func TestStore_Commit(t *testing.T) {
+	t.Parallel()
+
+	remote := dns.State{
+		Servers:    []netip.Addr{srvA, srvB},
+		Generation: 5,
+		NodeID:     "ctrl-b",
+		UpdatedAt:  fixedNow.Add(-time.Hour),
+	}
+
+	t.Run("writes_as_is", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		s := e.store()
+		cur := save(t, s, dns.State{}, srvA)
+
+		st, err := s.Commit(t.Context(), cur, remote)
+
+		require.NoError(t, err)
+		assert.Equal(t, remote, st)
+		e.assertCopiesEqual(t)
+		assert.Equal(t, remote, e.load(t))
+	})
+
+	t.Run("not_newer", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		s := e.store()
+		cur := save(t, s, dns.State{}, srvA)
+		before := readBytes(t, e.primary())
+
+		st, err := s.Commit(t.Context(), cur, dns.State{Servers: []netip.Addr{srvB}, Generation: 1})
+
+		require.Error(t, err)
+		assert.Equal(t, cur, st)
+		assert.Equal(t, before, readBytes(t, e.primary()))
+	})
+
+	t.Run("crash_between_copies", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		s := e.store()
+		cur := save(t, s, dns.State{}, srvA)
+		_, err := s.Commit(t.Context(), cur, remote)
+		require.NoError(t, err)
+
+		// The process died after the primary copy: the backup is still cur.
+		old := newEnv(t)
+		oldStore := old.store()
+		save(t, oldStore, dns.State{}, srvA)
+		writeBytes(t, e.backup(), readBytes(t, old.backup()))
+
+		assert.Equal(t, remote, e.load(t))
+		e.assertCopiesEqual(t)
+	})
+}
+
+// A follower never creates a generation of its own: a failed commit
+// puts the previous state back in both copies.
+func TestStore_Commit_backupWriteFailsRestoresPrevious(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		op   atomicwritetest.Op
+		err  error
+	}{
+		{name: "write_enospc", op: atomicwritetest.OpWrite, err: syscall.ENOSPC},
+		{name: "rename", op: atomicwritetest.OpRename, err: errInjected},
+		{name: "dir_sync", op: atomicwritetest.OpSyncDir, err: errInjected},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			s := e.store()
+			cur := save(t, s, dns.State{}, srvA)
+			next := dns.State{Servers: []netip.Addr{srvB}, Generation: 7, NodeID: "ctrl-b", UpdatedAt: fixedNow}
+
+			e.fsys.FailPath(tt.op, e.backupSub(), 1, tt.err)
+
+			st, err := s.Commit(t.Context(), cur, next)
+
+			require.ErrorIs(t, err, dns.ErrBackupUnavailable)
+			assert.Equal(t, cur, st)
+			assert.Equal(t, cur, e.load(t))
+			e.assertCopiesEqual(t)
+			e.assertNoTemp(t)
+
+			again, err := s.Commit(t.Context(), cur, next)
+			require.NoError(t, err, "the same state must commit once the disk is back")
+			assert.Equal(t, next, again)
+		})
+	}
+}
+
+func TestStore_Commit_primaryNotDurable(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.store()
+	cur := save(t, s, dns.State{}, srvA)
+
+	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.cfg.StateDir, 1, errInjected)
+
+	st, err := s.Commit(t.Context(), cur, dns.State{Servers: []netip.Addr{srvB}, Generation: 4})
+
+	require.ErrorIs(t, err, atomicwrite.ErrNotDurable)
+	assert.Equal(t, cur, st)
+	assert.Equal(t, cur, e.load(t))
+}
