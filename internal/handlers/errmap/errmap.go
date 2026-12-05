@@ -60,7 +60,7 @@ func clientMessage(reason dnsmgrv1.ErrorReason, err error) string {
 	case dnsmgrv1.ErrorReason_RESOLV_CONF_UNMANAGED:
 		return "resolv.conf is a symlink managed by another subsystem"
 	case dnsmgrv1.ErrorReason_PRIMARY_UNAVAILABLE:
-		return "primary node unavailable; a write cut off mid-way may still be applied"
+		return "primary node unavailable; check ListServers before retrying"
 	case dnsmgrv1.ErrorReason_NOT_PRIMARY:
 		return "not possible in this node's cluster role"
 	case dnsmgrv1.ErrorReason_SERVER_ALREADY_EXISTS, dnsmgrv1.ErrorReason_SERVER_NOT_FOUND,
