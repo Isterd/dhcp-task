@@ -73,10 +73,6 @@ func NewCluster(
 	return &Server{log: log, srv: srv, listeners: []net.Listener{l}}, nil
 }
 
-// Addr is the first listener's address; with port 0 in the config it is the
-// port the kernel chose.
-func (s *Server) Addr() net.Addr { return s.listeners[0].Addr() }
-
 func (s *Server) Run(ctx context.Context, eg *errgroup.Group) {
 	for _, l := range s.listeners {
 		eg.Go(func() error {

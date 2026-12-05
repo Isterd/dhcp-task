@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/yadro/dnsmgr/internal/handlers/health"
 	"github.com/yadro/dnsmgr/internal/reconciler"
 )
+
+var errUnknownRole = errors.New("unknown cluster role")
 
 // initRole picks, once, where writes go and what runs next to the service:
 // a primary writes and replicates, a follower forwards and catches up.
@@ -43,7 +46,8 @@ func (a *App) initRole(ctx context.Context, role cluster.Role, hs *health.Health
 
 	var clusterWrite *dnshandler.WriteService
 
-	if role == cluster.RolePrimary {
+	switch role { //nolint:exhaustive // standalone returned above
+	case cluster.RolePrimary:
 		rep := cluster.NewReplicator(a.svc, asPeers, timeout, a.log)
 		clusterWrite = dnshandler.NewWriteService(dnshandler.NewLocal(rep), hs, a.log)
 		h.Write = clusterWrite
@@ -59,7 +63,7 @@ func (a *App) initRole(ctx context.Context, role cluster.Role, hs *health.Health
 			},
 			a.log,
 		).Run)
-	} else {
+	case cluster.RoleFollower:
 		h.Write = dnshandler.NewWriteService(peers[0], hs, a.log)
 		clusterWrite = dnshandler.NewWriteService(clusterhandler.NotPrimary{}, hs, a.log)
 		a.runners = append(a.runners, cluster.NewFollower(
@@ -69,6 +73,8 @@ func (a *App) initRole(ctx context.Context, role cluster.Role, hs *health.Health
 			timeout,
 			a.log,
 		).Run)
+	default:
+		return grpcserver.Handlers{}, fmt.Errorf("%w: %v", errUnknownRole, role)
 	}
 
 	a.cluster, err = grpcserver.NewCluster(
