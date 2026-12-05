@@ -121,6 +121,16 @@ linters:
             - $gostd
             - github.com/yadro/dnsmgr/internal/dns
             - github.com/yadro/dnsmgr/internal/logattr
+        # The cluster logic talks to peers through its own Peer interface.
+        cluster:
+          list-mode: strict
+          files:
+            - "**/internal/cluster/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/yadro/dnsmgr/internal/dns
+            - github.com/yadro/dnsmgr/internal/logattr
         # Pure parser/renderer.
         resolvconf:
           list-mode: strict
