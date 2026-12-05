@@ -57,3 +57,18 @@ dnsctl add 10.0.0.1 10.0.0.2                     # desired задан, generatio
 | второй экземпляр | второй `bin/dnsmgrd --config configs/local.yaml` | отказ: «another dnsmgrd holds the state directory» |
 | остановка во время записи | `dnsctl add ...` и сразу Ctrl+C в терминале сервера | запись доводится, файлы целые, нет `*.tmp` |
 | дрейф на старте | остановить, `printf 'nameserver 192.0.2.9\n' > "$f"`, запустить | `Warn` «differs from desired at startup», desired применён один раз |
+
+## Кластер
+
+На демо из [Запуска](execution.md#демо-кластера): `make demo-up`, `alias dc='docker compose -f deploy/compose/compose.yaml'`. Автотесты — `TestCluster_*` (интеграционные) и юнит-тесты `internal/cluster`, `internal/handlers/cluster`.
+
+| Сценарий | Команды | Ожидание |
+|---|---|---|
+| запись на ведомом | `dc exec node-b dnsctl add 1.1.1.1` | переслана главному; `dc exec node-a dnsctl list` — оба узла с одним `generation` |
+| главный недоступен | `dc stop node-a`, `dc exec node-b dnsctl add 8.8.8.8` | «the cluster primary cannot take the write now; check dnsctl list before retrying», код 1; `list` на ведомом работает, `node-a` — `reachable no` |
+| ведомый пропустил запись | `dc stop node-b`, `dc exec node-a dnsctl add 8.8.8.8`, `dc start node-b` | у главного `Warn` «follower did not take the state»; ведомый догоняет за `sync_interval` |
+| дрейф на ведомом | `dc exec node-b sh -c 'echo "nameserver 9.9.9.9" > /data/etc/resolv.conf'` | в `list` обоих узлов `node-b` — `DRIFTED`, `node-a` — `IN_SYNC` |
+| главный потерял состояние | `dc stop node-a`, `dc run --rm --entrypoint sh node-a -c 'rm -rf /data/state /backup/dnsmgr'`, `dc start node-a` | главный забирает состояние ведомого до открытия записи: `generation` как у ведомого |
+| ведомый не отвечает на старте главного | `dc stop node-b`, `dc restart node-a`, сразу `dc exec node-a dnsctl add 9.9.9.9` | сначала «the cluster primary cannot take the write now»; через `startup_peer_timeout` (30 с) запись открыта, `Warn` «startup without followers» |
+| оба узла `primary` | в `deploy/compose/node-b.yaml` `role: primary`, `make demo-up` | рассылка и стартовый опрос отклоняются, в логе обоих узлов `Error` «peer is not a follower» |
+

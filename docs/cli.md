@@ -23,7 +23,7 @@ dnsctl remove ADDRESS...
 - `add` — дописывает адреса в конец desired в порядке аргументов и применяет их к файлу.
 - `remove` — удаляет адреса.
 
-`add` и `remove` атомарны: применяются все адреса или ни один. Ответ — итоговое состояние, как у `list`. Адреса — IPv4 или IPv6, с зоной (`fe80::1%eth0`) тоже; дубликаты, multicast, `0.0.0.0` и IPv4-mapped IPv6 отклоняются. Больше `max_servers` (по умолчанию 3) — ошибка: glibc использует только первые три.
+В кластере `add` и `remove` на ведомом пересылаются главному, и ответ — ответ главного. `add` и `remove` атомарны: применяются все адреса или ни один. Ответ — итоговое состояние, как у `list`. Адреса — IPv4 или IPv6, с зоной (`fe80::1%eth0`) тоже; дубликаты, multicast, `0.0.0.0` и IPv4-mapped IPv6 отклоняются. Больше `max_servers` (по умолчанию 3) — ошибка: glibc использует только первые три.
 
 ## Вывод
 
@@ -49,6 +49,22 @@ Applied:     127.0.0.53
 
 NOTE: resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf; likely systemd-resolved; dnsmgr does not write it.
 ```
+
+В кластере таблица начинается со строки на каждый узел, ответивший узел — первым. Ниже — desired и applied ответившего узла:
+
+```
+$ dnsctl list
+NODE    ROLE      REACHABLE  GENERATION  STATUS
+ctrl-a  primary   yes        3           IN_SYNC
+ctrl-b  follower  yes        3           DRIFTED
+
+Status:      IN_SYNC
+Generation:  3
+Desired:     10.0.0.1
+Applied:     10.0.0.1
+```
+
+Недоступный узел — `no` и прочерки. Ведомый с меньшим `generation`, чем у главного, ещё не догнал его. В `-o json` узлы — массив `nodes` с `node_id`, `role`, `reachable` и `state`.
 
 JSON, для скриптов:
 
@@ -97,5 +113,7 @@ $ dnsctl list -o json
 | `resolv.conf is managed by another subsystem` | файл — симлинк | DNS задаётся в той подсистеме (systemd-resolved, resolvconf) |
 | `saved (generation N), but not applied` | изменение сохранено, файл не записан | ничего: сервис повторит; причина — в логе |
 | `state copies diverged, writes are blocked until dnsmgrd restarts` | копии состояния разошлись (`STATE_CORRUPTED`) | `systemctl restart dnsmgrd` |
+| `the cluster primary cannot take the write now` | ведомый не дозвался главного, или главный после старта ещё опрашивает ведомых. Если связь оборвалась посреди пересланной записи, она могла пройти | `dnsctl list`: доступен ли главный; при отказе главного — [ручная смена](configuration.md#если-главный-отказал) |
+| `not possible in this node's cluster role` | неверные роли: оба узла `follower` или запись пришла не туда | проверить `cluster.role` на обоих узлах |
 | `dnsmgrd is not reachable` | нет сокета или сервис не запущен | `systemctl status dnsmgrd`, проверить `--socket` |
 | `no answer in time; a write may still have been applied` | таймаут | проверить `dnsctl list`, прежде чем повторять |

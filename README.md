@@ -1,6 +1,6 @@
 # dnsmgr
 
-Демон `dnsmgrd` и CLI `dnsctl` управляют DNS-серверами контроллера СХД: строками `nameserver` в `/etc/resolv.conf`. Сервис хранит желаемый список в двух копиях, на системном и резервном диске, применяет его к файлу и замечает, когда файл переписал кто-то другой, например DHCP-клиент.
+Демон `dnsmgrd` и CLI `dnsctl` управляют DNS-серверами контроллера СХД: строками `nameserver` в `/etc/resolv.conf`. Сервис хранит желаемый список в двух копиях, на системном и резервном диске, применяет его к файлу и замечает, когда файл переписал кто-то другой, например DHCP-клиент. В кластере из двух контроллеров список одинаков на обоих: пишет главный и рассылает ведомому — демо в docker compose: `make demo-up`, см. [Запуск](docs/execution.md#демо-кластера).
 
 ## Быстрый старт
 
@@ -36,4 +36,4 @@ bin/dnsctl --socket .local/run/grpc.sock remove 8.8.8.8
 - [CLI `dnsctl`](docs/cli.md)
 - [Сценарии отказов](docs/failure-scenarios.md)
 - [Разработка с ИИ-агентами](docs/ai-process.md)
-- [Спека 0001](docs/specs/0001-dns-management/README.md)
+- [Спека 0001](docs/specs/0001-dns-management/README.md), [спека 0002: кластер](docs/specs/0002-cluster/README.md)

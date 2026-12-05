@@ -63,6 +63,7 @@ make docker-test GO_PKGS=./internal/storage/...
 | `make clean` | удалить `bin/`, coverage и `.local/` |
 | `make docker-<target>` | любой таргет в контейнере с тулчейном, например `make docker-check` |
 | `make docker-image` / `make docker-clean` | собрать образ тулчейна / удалить образ и volume с кешем |
+| `make demo-up` / `make demo-down` | демо кластера из двух узлов в docker compose / остановить и удалить тома |
 | `make help` | список таргетов |
 
 ## Генерация

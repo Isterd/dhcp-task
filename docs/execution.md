@@ -230,7 +230,10 @@ TLS и аутентификации нет, при старте в логе `War
 | `request failed` | Info / Warn / Error | запрос отклонён; `method`, `reason`, `err` |
 | `resolv.conf keeps being rewritten, backing off` | Warn | `enforce` борется с DHCP-клиентом; в `hint` — как его настроить |
 | `resolv.conf differs from desired at startup, applying once` | Warn | на старте файл не совпал с desired и был переписан один раз |
-| `writes not accepted` / `writes accepted` | Warn / Info | изменился write health |
+| `writes not accepted` / `writes accepted` | Warn / Info | изменился write health; `writes not accepted yet` (Info) — главный кластера опрашивает ведомых после старта |
+| `follower did not take the state` | Warn | главный не смог отправить состояние ведомому; тот догонит сам |
+| `peer is not a follower` / `peer is not a primary` | Error | неверные роли в кластере, например два главных |
+| `follower is ahead of primary` / `primary is behind follower` | Error | у ведомого `generation` больше, чем у главного: главный стартовал без него, desired разошлись |
 | `cannot replace resolv.conf, writing in place` | Warn | bind mount или каталог только для чтения: файл пишется на месте |
 | `compensating write failed, state copies diverged` | Error | запись заблокирована до перезапуска (`STATE_CORRUPTED`) |
 | `cannot start` | Error | старт не удался; причина в `err` |
@@ -241,6 +244,68 @@ TLS и аутентификации нет, при старте в логе `War
 - **Сокет.** Оставшийся от прошлого запуска сокет заменяется. Если по этому пути лежит не сокет, старт отклоняется, файл не трогается. Права задаёт `listen.unix_socket_mode` (`0600`).
 - **Остановка.** По `SIGTERM` или `SIGINT` сервис перестаёт принимать запросы, health переходит в `NOT_SERVING`, начатая запись доводится до конца. На всё отводится 10 с, затем соединения закрываются.
 - **Без резервного диска.** Сервис стартует, `list` работает, запись отклоняется с `BACKUP_UNAVAILABLE`. Когда диск появится, запись снова принимается без перезапуска.
+
+## Демо кластера
+
+Два узла в docker compose: `node-a` — главный, `node-b` — ведомый, у каждого свои тома для состояния, резервной копии и `resolv.conf`. Сервис управляет файлом `/data/etc/resolv.conf` в томе, а не настоящим `/etc/resolv.conf` контейнера: тот смонтирован Docker'ом и нужен контейнеру для имён. Образ собирается из [`Dockerfile`](../Dockerfile), конфиги — [`deploy/compose/`](../deploy/compose/).
+
+```bash
+make demo-up
+alias dc='docker compose -f deploy/compose/compose.yaml'
+```
+
+Запись на ведомом уходит главному и возвращается на ведомого рассылкой:
+
+```
+$ dc exec node-b dnsctl add 1.1.1.1
+Status:      IN_SYNC
+Generation:  1
+Desired:     1.1.1.1
+Applied:     1.1.1.1
+
+$ dc exec node-a dnsctl list
+NODE    ROLE      REACHABLE  GENERATION  STATUS
+node-a  primary   yes        1           IN_SYNC
+node-b  follower  yes        1           IN_SYNC
+
+Status:      IN_SYNC
+Generation:  1
+Desired:     1.1.1.1
+Applied:     1.1.1.1
+```
+
+Ведомый остановлен, главный продолжает писать; после старта ведомый догоняет:
+
+```
+$ dc stop node-b
+$ dc exec node-a dnsctl add 8.8.8.8
+Status:      IN_SYNC
+Generation:  2
+Desired:     1.1.1.1, 8.8.8.8
+Applied:     1.1.1.1, 8.8.8.8
+
+$ dc start node-b
+$ dc exec node-b dnsctl list
+NODE    ROLE      REACHABLE  GENERATION  STATUS
+node-b  follower  yes        2           IN_SYNC
+node-a  primary   yes        2           IN_SYNC
+...
+```
+
+В логе главного, пока ведомый был остановлен, — `Warn` «follower did not take the state»; в логе ведомого после старта — «replicated state taken» с `generation=2`.
+
+DHCP-клиент ведомого переписал файл — дрейф виден с любого узла, главный не затронут:
+
+```
+$ dc exec node-b sh -c 'echo "nameserver 9.9.9.9" > /data/etc/resolv.conf'
+$ dc exec node-a dnsctl list
+NODE    ROLE      REACHABLE  GENERATION  STATUS
+node-a  primary   yes        2           IN_SYNC
+node-b  follower  yes        2           DRIFTED
+...
+```
+
+Логи — `dc logs -f`. Остановить и удалить тома — `make demo-down`. Остальные кластерные сценарии — в [Сценариях отказов](failure-scenarios.md#кластер).
 
 ## systemd
 
