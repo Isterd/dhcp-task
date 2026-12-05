@@ -247,6 +247,63 @@ func (LogFormat) EnumDescriptor() ([]byte, []int) {
 	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{3}
 }
 
+// Роль узла в кластере.
+type Role int32
+
+const (
+	// Не задана; в конфиге недопустима.
+	Role_ROLE_UNSPECIFIED Role = 0
+	// Узел без кластера.
+	Role_ROLE_STANDALONE Role = 1
+	// Главный: выполняет запись и рассылает состояние ведомым.
+	Role_ROLE_PRIMARY Role = 2
+	// Ведомый: пересылает запись главному и принимает его состояние.
+	Role_ROLE_FOLLOWER Role = 3
+)
+
+// Enum value maps for Role.
+var (
+	Role_name = map[int32]string{
+		0: "ROLE_UNSPECIFIED",
+		1: "ROLE_STANDALONE",
+		2: "ROLE_PRIMARY",
+		3: "ROLE_FOLLOWER",
+	}
+	Role_value = map[string]int32{
+		"ROLE_UNSPECIFIED": 0,
+		"ROLE_STANDALONE":  1,
+		"ROLE_PRIMARY":     2,
+		"ROLE_FOLLOWER":    3,
+	}
+)
+
+func (x Role) Enum() *Role {
+	p := new(Role)
+	*p = x
+	return p
+}
+
+func (x Role) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Role) Descriptor() protoreflect.EnumDescriptor {
+	return file_dnsmgr_config_v1_config_proto_enumTypes[4].Descriptor()
+}
+
+func (Role) Type() protoreflect.EnumType {
+	return &file_dnsmgr_config_v1_config_proto_enumTypes[4]
+}
+
+func (x Role) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Role.Descriptor instead.
+func (Role) EnumDescriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{4}
+}
+
 // Конфигурация dnsmgrd. Загружается из YAML (YAML → JSON → protojson),
 // незаданные поля заполняются дефолтами, затем конфиг проверяется
 // protovalidate. Правила ниже относятся к конфигу после применения дефолтов.
@@ -284,7 +341,10 @@ type Config struct {
 	// Слушатели gRPC.
 	Listen *Listen `protobuf:"bytes,11,opt,name=listen,proto3" json:"listen,omitempty"`
 	// Логирование.
-	Log           *Log `protobuf:"bytes,12,opt,name=log,proto3" json:"log,omitempty"`
+	Log *Log `protobuf:"bytes,12,opt,name=log,proto3" json:"log,omitempty"`
+	// Кластер из нескольких узлов. По умолчанию role standalone: узел работает
+	// один, и остальные поля блока не задаются.
+	Cluster       *Cluster `protobuf:"bytes,13,opt,name=cluster,proto3" json:"cluster,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -403,6 +463,167 @@ func (x *Config) GetLog() *Log {
 	return nil
 }
 
+func (x *Config) GetCluster() *Cluster {
+	if x != nil {
+		return x.Cluster
+	}
+	return nil
+}
+
+// Кластер: главный выполняет запись и рассылает состояние ведомым, ведомые
+// пересылают запись главному. Связи между полями (сколько пиров у какой
+// роли, обязательность listen) проверяет dnsmgrd после этих правил.
+type Cluster struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Роль узла. В YAML — короткое имя (standalone, primary, follower)
+	// или полное (ROLE_PRIMARY). По умолчанию standalone.
+	Role Role `protobuf:"varint,1,opt,name=role,proto3,enum=dnsmgr.config.v1.Role" json:"role,omitempty"`
+	// Адрес host:port межузлового TCP-слушателя. Обязателен для primary и
+	// follower, запрещён для standalone. TLS и аутентификации нет: адрес
+	// должен быть доступен только из сети кластера.
+	Listen string `protobuf:"bytes,2,opt,name=listen,proto3" json:"listen,omitempty"`
+	// Другие узлы: у главного — все ведомые, у ведомого — ровно один главный.
+	// Для standalone — пусто.
+	Peers []*Peer `protobuf:"bytes,3,rep,name=peers,proto3" json:"peers,omitempty"`
+	// Как часто ведомый спрашивает состояние главного. По умолчанию 10s.
+	SyncInterval *durationpb.Duration `protobuf:"bytes,4,opt,name=sync_interval,json=syncInterval,proto3" json:"sync_interval,omitempty"`
+	// Таймаут межузлового вызова: рассылка состояния и опрос узлов для
+	// ListServers. По умолчанию 2s.
+	PushTimeout *durationpb.Duration `protobuf:"bytes,5,opt,name=push_timeout,json=pushTimeout,proto3" json:"push_timeout,omitempty"`
+	// Сколько главный ждёт ответа всех ведомых после старта, прежде чем
+	// открыть запись. По умолчанию 30s.
+	StartupPeerTimeout *durationpb.Duration `protobuf:"bytes,6,opt,name=startup_peer_timeout,json=startupPeerTimeout,proto3" json:"startup_peer_timeout,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *Cluster) Reset() {
+	*x = Cluster{}
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Cluster) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Cluster) ProtoMessage() {}
+
+func (x *Cluster) ProtoReflect() protoreflect.Message {
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Cluster.ProtoReflect.Descriptor instead.
+func (*Cluster) Descriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Cluster) GetRole() Role {
+	if x != nil {
+		return x.Role
+	}
+	return Role_ROLE_UNSPECIFIED
+}
+
+func (x *Cluster) GetListen() string {
+	if x != nil {
+		return x.Listen
+	}
+	return ""
+}
+
+func (x *Cluster) GetPeers() []*Peer {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
+func (x *Cluster) GetSyncInterval() *durationpb.Duration {
+	if x != nil {
+		return x.SyncInterval
+	}
+	return nil
+}
+
+func (x *Cluster) GetPushTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.PushTimeout
+	}
+	return nil
+}
+
+func (x *Cluster) GetStartupPeerTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.StartupPeerTimeout
+	}
+	return nil
+}
+
+// Другой узел кластера.
+type Peer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// node_id этого узла, как в его конфиге.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Адрес host:port его межузлового слушателя (cluster.listen).
+	Address       string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Peer) Reset() {
+	*x = Peer{}
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Peer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Peer) ProtoMessage() {}
+
+func (x *Peer) ProtoReflect() protoreflect.Message {
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Peer.ProtoReflect.Descriptor instead.
+func (*Peer) Descriptor() ([]byte, []int) {
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Peer) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *Peer) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
 // Резервная копия состояния на отдельном диске.
 type Backup struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -420,7 +641,7 @@ type Backup struct {
 
 func (x *Backup) Reset() {
 	*x = Backup{}
-	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[1]
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +653,7 @@ func (x *Backup) String() string {
 func (*Backup) ProtoMessage() {}
 
 func (x *Backup) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[1]
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +666,7 @@ func (x *Backup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Backup.ProtoReflect.Descriptor instead.
 func (*Backup) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{1}
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Backup) GetDir() string {
@@ -486,7 +707,7 @@ type Listen struct {
 
 func (x *Listen) Reset() {
 	*x = Listen{}
-	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[2]
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -498,7 +719,7 @@ func (x *Listen) String() string {
 func (*Listen) ProtoMessage() {}
 
 func (x *Listen) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[2]
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +732,7 @@ func (x *Listen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Listen.ProtoReflect.Descriptor instead.
 func (*Listen) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{2}
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Listen) GetUnixSocket() string {
@@ -557,7 +778,7 @@ type Log struct {
 
 func (x *Log) Reset() {
 	*x = Log{}
-	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[3]
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -569,7 +790,7 @@ func (x *Log) String() string {
 func (*Log) ProtoMessage() {}
 
 func (x *Log) ProtoReflect() protoreflect.Message {
-	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[3]
+	mi := &file_dnsmgr_config_v1_config_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -582,7 +803,7 @@ func (x *Log) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Log.ProtoReflect.Descriptor instead.
 func (*Log) Descriptor() ([]byte, []int) {
-	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{3}
+	return file_dnsmgr_config_v1_config_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Log) GetLevel() LogLevel {
@@ -610,7 +831,7 @@ var File_dnsmgr_config_v1_config_proto protoreflect.FileDescriptor
 
 const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"\n" +
-	"\x1ddnsmgr/config/v1/config.proto\x12\x10dnsmgr.config.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xd8\x05\n" +
+	"\x1ddnsmgr/config/v1/config.proto\x12\x10dnsmgr.config.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x95\x06\n" +
 	"\x06Config\x12\"\n" +
 	"\anode_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x06nodeId\x12/\n" +
 	"\vmax_servers\x18\x02 \x01(\rB\t\xbaH\x06*\x04\x18\x03(\x01H\x00R\n" +
@@ -629,8 +850,20 @@ const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"\x0frescan_interval\x18\n" +
 	" \x01(\v2\x19.google.protobuf.DurationB\x0f\xbaH\f\xaa\x01\t\"\x03\b\x90\x1c2\x02\b\x01R\x0erescanInterval\x128\n" +
 	"\x06listen\x18\v \x01(\v2\x18.dnsmgr.config.v1.ListenB\x06\xbaH\x03\xc8\x01\x01R\x06listen\x12/\n" +
-	"\x03log\x18\f \x01(\v2\x15.dnsmgr.config.v1.LogB\x06\xbaH\x03\xc8\x01\x01R\x03logB\x0e\n" +
-	"\f_max_servers\"\x9c\x01\n" +
+	"\x03log\x18\f \x01(\v2\x15.dnsmgr.config.v1.LogB\x06\xbaH\x03\xc8\x01\x01R\x03log\x12;\n" +
+	"\acluster\x18\r \x01(\v2\x19.dnsmgr.config.v1.ClusterB\x06\xbaH\x03\xc8\x01\x01R\aclusterB\x0e\n" +
+	"\f_max_servers\"\xfd\x02\n" +
+	"\aCluster\x126\n" +
+	"\x04role\x18\x01 \x01(\x0e2\x16.dnsmgr.config.v1.RoleB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04role\x12#\n" +
+	"\x06listen\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\x80\x02\x01R\x06listen\x12,\n" +
+	"\x05peers\x18\x03 \x03(\v2\x16.dnsmgr.config.v1.PeerR\x05peers\x12H\n" +
+	"\rsync_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\fsyncInterval\x12F\n" +
+	"\fpush_timeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\vpushTimeout\x12U\n" +
+	"\x14startup_peer_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\x12startupPeerTimeout\"N\n" +
+	"\x04Peer\x12\"\n" +
+	"\anode_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x06nodeId\x12\"\n" +
+	"\aaddress\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x80\x02\x01R\aaddress\"\x9c\x01\n" +
 	"\x06Backup\x12\x19\n" +
 	"\x03dir\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03dir\x12\x1f\n" +
 	"\brequired\x18\x02 \x01(\bH\x00R\brequired\x88\x01\x01\x122\n" +
@@ -671,7 +904,12 @@ const file_dnsmgr_config_v1_config_proto_rawDesc = "" +
 	"\tLogFormat\x12\x1a\n" +
 	"\x16LOG_FORMAT_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLOG_FORMAT_TEXT\x10\x01\x12\x13\n" +
-	"\x0fLOG_FORMAT_JSON\x10\x02B\xc3\x01\n" +
+	"\x0fLOG_FORMAT_JSON\x10\x02*V\n" +
+	"\x04Role\x12\x14\n" +
+	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fROLE_STANDALONE\x10\x01\x12\x10\n" +
+	"\fROLE_PRIMARY\x10\x02\x12\x11\n" +
+	"\rROLE_FOLLOWER\x10\x03B\xc3\x01\n" +
 	"\x14com.dnsmgr.config.v1B\vConfigProtoP\x01Z<github.com/yadro/dnsmgr/gen/config/dnsmgr/config/v1;configv1\xa2\x02\x03DCX\xaa\x02\x10Dnsmgr.Config.V1\xca\x02\x10Dnsmgr\\Config\\V1\xe2\x02\x1cDnsmgr\\Config\\V1\\GPBMetadata\xea\x02\x12Dnsmgr::Config::V1b\x06proto3"
 
 var (
@@ -686,34 +924,43 @@ func file_dnsmgr_config_v1_config_proto_rawDescGZIP() []byte {
 	return file_dnsmgr_config_v1_config_proto_rawDescData
 }
 
-var file_dnsmgr_config_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_dnsmgr_config_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_dnsmgr_config_v1_config_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_dnsmgr_config_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_dnsmgr_config_v1_config_proto_goTypes = []any{
 	(ApplyMode)(0),              // 0: dnsmgr.config.v1.ApplyMode
 	(DriftPolicy)(0),            // 1: dnsmgr.config.v1.DriftPolicy
 	(LogLevel)(0),               // 2: dnsmgr.config.v1.LogLevel
 	(LogFormat)(0),              // 3: dnsmgr.config.v1.LogFormat
-	(*Config)(nil),              // 4: dnsmgr.config.v1.Config
-	(*Backup)(nil),              // 5: dnsmgr.config.v1.Backup
-	(*Listen)(nil),              // 6: dnsmgr.config.v1.Listen
-	(*Log)(nil),                 // 7: dnsmgr.config.v1.Log
-	(*durationpb.Duration)(nil), // 8: google.protobuf.Duration
+	(Role)(0),                   // 4: dnsmgr.config.v1.Role
+	(*Config)(nil),              // 5: dnsmgr.config.v1.Config
+	(*Cluster)(nil),             // 6: dnsmgr.config.v1.Cluster
+	(*Peer)(nil),                // 7: dnsmgr.config.v1.Peer
+	(*Backup)(nil),              // 8: dnsmgr.config.v1.Backup
+	(*Listen)(nil),              // 9: dnsmgr.config.v1.Listen
+	(*Log)(nil),                 // 10: dnsmgr.config.v1.Log
+	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
 }
 var file_dnsmgr_config_v1_config_proto_depIdxs = []int32{
-	0, // 0: dnsmgr.config.v1.Config.apply_mode:type_name -> dnsmgr.config.v1.ApplyMode
-	5, // 1: dnsmgr.config.v1.Config.backup:type_name -> dnsmgr.config.v1.Backup
-	1, // 2: dnsmgr.config.v1.Config.drift_policy:type_name -> dnsmgr.config.v1.DriftPolicy
-	8, // 3: dnsmgr.config.v1.Config.debounce:type_name -> google.protobuf.Duration
-	8, // 4: dnsmgr.config.v1.Config.rescan_interval:type_name -> google.protobuf.Duration
-	6, // 5: dnsmgr.config.v1.Config.listen:type_name -> dnsmgr.config.v1.Listen
-	7, // 6: dnsmgr.config.v1.Config.log:type_name -> dnsmgr.config.v1.Log
-	2, // 7: dnsmgr.config.v1.Log.level:type_name -> dnsmgr.config.v1.LogLevel
-	3, // 8: dnsmgr.config.v1.Log.format:type_name -> dnsmgr.config.v1.LogFormat
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	0,  // 0: dnsmgr.config.v1.Config.apply_mode:type_name -> dnsmgr.config.v1.ApplyMode
+	8,  // 1: dnsmgr.config.v1.Config.backup:type_name -> dnsmgr.config.v1.Backup
+	1,  // 2: dnsmgr.config.v1.Config.drift_policy:type_name -> dnsmgr.config.v1.DriftPolicy
+	11, // 3: dnsmgr.config.v1.Config.debounce:type_name -> google.protobuf.Duration
+	11, // 4: dnsmgr.config.v1.Config.rescan_interval:type_name -> google.protobuf.Duration
+	9,  // 5: dnsmgr.config.v1.Config.listen:type_name -> dnsmgr.config.v1.Listen
+	10, // 6: dnsmgr.config.v1.Config.log:type_name -> dnsmgr.config.v1.Log
+	6,  // 7: dnsmgr.config.v1.Config.cluster:type_name -> dnsmgr.config.v1.Cluster
+	4,  // 8: dnsmgr.config.v1.Cluster.role:type_name -> dnsmgr.config.v1.Role
+	7,  // 9: dnsmgr.config.v1.Cluster.peers:type_name -> dnsmgr.config.v1.Peer
+	11, // 10: dnsmgr.config.v1.Cluster.sync_interval:type_name -> google.protobuf.Duration
+	11, // 11: dnsmgr.config.v1.Cluster.push_timeout:type_name -> google.protobuf.Duration
+	11, // 12: dnsmgr.config.v1.Cluster.startup_peer_timeout:type_name -> google.protobuf.Duration
+	2,  // 13: dnsmgr.config.v1.Log.level:type_name -> dnsmgr.config.v1.LogLevel
+	3,  // 14: dnsmgr.config.v1.Log.format:type_name -> dnsmgr.config.v1.LogFormat
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_dnsmgr_config_v1_config_proto_init() }
@@ -722,14 +969,14 @@ func file_dnsmgr_config_v1_config_proto_init() {
 		return
 	}
 	file_dnsmgr_config_v1_config_proto_msgTypes[0].OneofWrappers = []any{}
-	file_dnsmgr_config_v1_config_proto_msgTypes[1].OneofWrappers = []any{}
+	file_dnsmgr_config_v1_config_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dnsmgr_config_v1_config_proto_rawDesc), len(file_dnsmgr_config_v1_config_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   4,
+			NumEnums:      5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

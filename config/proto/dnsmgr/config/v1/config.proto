@@ -60,6 +60,50 @@ message Config {
   Listen listen = 11 [(buf.validate.field).required = true];
   // Логирование.
   Log log = 12 [(buf.validate.field).required = true];
+  // Кластер из нескольких узлов. По умолчанию role standalone: узел работает
+  // один, и остальные поля блока не задаются.
+  Cluster cluster = 13 [(buf.validate.field).required = true];
+}
+
+// Кластер: главный выполняет запись и рассылает состояние ведомым, ведомые
+// пересылают запись главному. Связи между полями (сколько пиров у какой
+// роли, обязательность listen) проверяет dnsmgrd после этих правил.
+message Cluster {
+  // Роль узла. В YAML — короткое имя (standalone, primary, follower)
+  // или полное (ROLE_PRIMARY). По умолчанию standalone.
+  Role role = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Адрес host:port межузлового TCP-слушателя. Обязателен для primary и
+  // follower, запрещён для standalone. TLS и аутентификации нет: адрес
+  // должен быть доступен только из сети кластера.
+  string listen = 2 [(buf.validate.field) = {
+    string: {host_and_port: true}
+    ignore: IGNORE_IF_ZERO_VALUE
+  }];
+  // Другие узлы: у главного — все ведомые, у ведомого — ровно один главный.
+  // Для standalone — пусто.
+  repeated Peer peers = 3;
+  // Как часто ведомый спрашивает состояние главного. По умолчанию 10s.
+  google.protobuf.Duration sync_interval = 4 [(buf.validate.field).duration.gt = {}];
+  // Таймаут межузлового вызова: рассылка состояния и опрос узлов для
+  // ListServers. По умолчанию 2s.
+  google.protobuf.Duration push_timeout = 5 [(buf.validate.field).duration.gt = {}];
+  // Сколько главный ждёт ответа всех ведомых после старта, прежде чем
+  // открыть запись. По умолчанию 30s.
+  google.protobuf.Duration startup_peer_timeout = 6 [(buf.validate.field).duration.gt = {}];
+}
+
+// Другой узел кластера.
+message Peer {
+  // node_id этого узла, как в его конфиге.
+  string node_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Адрес host:port его межузлового слушателя (cluster.listen).
+  string address = 2 [(buf.validate.field).string.host_and_port = true];
 }
 
 // Резервная копия состояния на отдельном диске.
@@ -149,4 +193,16 @@ enum LogFormat {
   LOG_FORMAT_TEXT = 1;
   // Одна JSON-запись на строку, для journald и сборщиков логов.
   LOG_FORMAT_JSON = 2;
+}
+
+// Роль узла в кластере.
+enum Role {
+  // Не задана; в конфиге недопустима.
+  ROLE_UNSPECIFIED = 0;
+  // Узел без кластера.
+  ROLE_STANDALONE = 1;
+  // Главный: выполняет запись и рассылает состояние ведомым.
+  ROLE_PRIMARY = 2;
+  // Ведомый: пересылает запись главному и принимает его состояние.
+  ROLE_FOLLOWER = 3;
 }

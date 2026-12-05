@@ -306,3 +306,98 @@ func TestLoadConfig_emptyFile(t *testing.T) {
 
 	require.ErrorContains(t, err, "backup.dir")
 }
+
+func TestLoadConfig_cluster(t *testing.T) {
+	t.Parallel()
+
+	const peerB = "  peers:\n    - node_id: ctrl-b\n      address: 10.0.0.2:7070\n"
+
+	tests := []struct {
+		name     string
+		yaml     string
+		wantRole configv1.Role
+		wantErr  string
+	}{
+		{name: "standalone_default", yaml: "", wantRole: configv1.Role_ROLE_STANDALONE},
+		{
+			name:     "primary_ok",
+			yaml:     "cluster:\n  role: primary\n  listen: 0.0.0.0:7070\n" + peerB,
+			wantRole: configv1.Role_ROLE_PRIMARY,
+		},
+		{
+			name:     "follower_ok",
+			yaml:     "cluster:\n  role: follower\n  listen: 0.0.0.0:7070\n" + peerB,
+			wantRole: configv1.Role_ROLE_FOLLOWER,
+		},
+		{
+			name:    "standalone_with_peers",
+			yaml:    "cluster:\n" + peerB,
+			wantErr: "cluster.peers",
+		},
+		{
+			name:    "standalone_with_listen",
+			yaml:    "cluster:\n  listen: 0.0.0.0:7070\n",
+			wantErr: "cluster.listen",
+		},
+		{
+			name:    "no_listen",
+			yaml:    "cluster:\n  role: primary\n" + peerB,
+			wantErr: "cluster.listen",
+		},
+		{
+			name: "follower_two_peers",
+			yaml: "cluster:\n  role: follower\n  listen: 0.0.0.0:7070\n" + peerB +
+				"    - node_id: ctrl-c\n      address: 10.0.0.3:7070\n",
+			wantErr: "exactly one peer",
+		},
+		{
+			name:    "primary_no_peers",
+			yaml:    "cluster:\n  role: primary\n  listen: 0.0.0.0:7070\n",
+			wantErr: "at least one follower",
+		},
+		{
+			name: "bad_peer_address",
+			yaml: "cluster:\n  role: follower\n  listen: 0.0.0.0:7070\n" +
+				"  peers:\n    - node_id: ctrl-b\n      address: ctrl-b\n",
+			wantErr: "address",
+		},
+		{
+			name: "duplicate_peer",
+			yaml: "cluster:\n  role: primary\n  listen: 0.0.0.0:7070\n" + peerB +
+				"    - node_id: ctrl-b\n      address: 10.0.0.3:7070\n",
+			wantErr: "cluster.peers[1].node_id",
+		},
+		{
+			name: "peer_is_self",
+			yaml: "cluster:\n  role: follower\n  listen: 0.0.0.0:7070\n" +
+				"  peers:\n    - node_id: ctrl-a\n      address: 10.0.0.2:7070\n",
+			wantErr: "cluster.peers[0].node_id",
+		},
+		{
+			name:    "zero_duration",
+			yaml:    "cluster:\n  sync_interval: 0s\n",
+			wantErr: "sync_interval",
+		},
+		{
+			name:    "unknown_role",
+			yaml:    "cluster:\n  role: leader\n",
+			wantErr: `cluster.role: unknown value "leader", allowed: standalone, primary, follower`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := Load(writeConfig(t, "backup:\n  dir: /mnt/backup\n"+tt.yaml), hostname)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRole, cfg.GetCluster().GetRole())
+		})
+	}
+}

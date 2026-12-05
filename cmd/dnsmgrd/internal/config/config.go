@@ -24,6 +24,7 @@ var (
 	errEmptyHostname    = errors.New("empty hostname")
 	errDuplicateKey     = errors.New("key set twice")
 	errUnknownEnumValue = errors.New("unknown value")
+	errCluster          = errors.New("invalid cluster")
 )
 
 // Defaults returns the embedded defaults, unvalidated: backup.dir and
@@ -80,7 +81,66 @@ func Load(path string, hostname func() (string, error)) (*configv1.Config, error
 		return nil, fmt.Errorf("invalid config %s: %w", path, err)
 	}
 
+	if err := validateCluster(cfg); err != nil {
+		return nil, fmt.Errorf("invalid config %s: %w", path, err)
+	}
+
 	return cfg, nil
+}
+
+// validateCluster checks what protovalidate cannot express per field: the
+// peers each role needs and that no peer is this node.
+func validateCluster(cfg *configv1.Config) error {
+	c := cfg.GetCluster()
+	peers := c.GetPeers()
+
+	switch c.GetRole() { //nolint:exhaustive // protovalidate rejects the rest
+	case configv1.Role_ROLE_STANDALONE:
+		switch {
+		case len(peers) > 0:
+			return fmt.Errorf("cluster.peers: %w: standalone has no peers", errCluster)
+		case c.GetListen() != "":
+			return fmt.Errorf("cluster.listen: %w: standalone has no cluster listener", errCluster)
+		}
+
+		return nil
+	case configv1.Role_ROLE_FOLLOWER:
+		if len(peers) != 1 {
+			return fmt.Errorf(
+				"cluster.peers: %w: a follower has exactly one peer, its primary; got %d",
+				errCluster,
+				len(peers),
+			)
+		}
+	case configv1.Role_ROLE_PRIMARY:
+		if len(peers) == 0 {
+			return fmt.Errorf("cluster.peers: %w: a primary needs at least one follower", errCluster)
+		}
+	}
+
+	if c.GetListen() == "" {
+		return fmt.Errorf("cluster.listen: %w: required for %s", errCluster, c.GetRole())
+	}
+
+	return uniquePeers(cfg.GetNodeId(), peers)
+}
+
+func uniquePeers(self string, peers []*configv1.Peer) error {
+	seen := map[string]bool{self: true}
+	for i, p := range peers {
+		if seen[p.GetNodeId()] {
+			return fmt.Errorf(
+				"cluster.peers[%d].node_id: %w: %q is this node or another peer",
+				i,
+				errCluster,
+				p.GetNodeId(),
+			)
+		}
+
+		seen[p.GetNodeId()] = true
+	}
+
+	return nil
 }
 
 func unmarshal(m map[string]any) (*configv1.Config, error) {

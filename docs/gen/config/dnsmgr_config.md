@@ -5,14 +5,17 @@
 
 - [dnsmgr/config/v1/config.proto](#dnsmgr_config_v1_config-proto)
     - [Backup](#dnsmgr-config-v1-Backup)
+    - [Cluster](#dnsmgr-config-v1-Cluster)
     - [Config](#dnsmgr-config-v1-Config)
     - [Listen](#dnsmgr-config-v1-Listen)
     - [Log](#dnsmgr-config-v1-Log)
+    - [Peer](#dnsmgr-config-v1-Peer)
   
     - [ApplyMode](#dnsmgr-config-v1-ApplyMode)
     - [DriftPolicy](#dnsmgr-config-v1-DriftPolicy)
     - [LogFormat](#dnsmgr-config-v1-LogFormat)
     - [LogLevel](#dnsmgr-config-v1-LogLevel)
+    - [Role](#dnsmgr-config-v1-Role)
   
 - [Scalar Value Types](#scalar-value-types)
 
@@ -42,6 +45,28 @@
 
 
 
+<a name="dnsmgr-config-v1-Cluster"></a>
+
+### Cluster
+Кластер: главный выполняет запись и рассылает состояние ведомым, ведомые
+пересылают запись главному. Связи между полями (сколько пиров у какой
+роли, обязательность listen) проверяет dnsmgrd после этих правил.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| role | [Role](#dnsmgr-config-v1-Role) |  | Роль узла. В YAML — короткое имя (standalone, primary, follower) или полное (ROLE_PRIMARY). По умолчанию standalone. |
+| listen | [string](#string) |  | Адрес host:port межузлового TCP-слушателя. Обязателен для primary и follower, запрещён для standalone. TLS и аутентификации нет: адрес должен быть доступен только из сети кластера. |
+| peers | [Peer](#dnsmgr-config-v1-Peer) | repeated | Другие узлы: у главного — все ведомые, у ведомого — ровно один главный. Для standalone — пусто. |
+| sync_interval | [google.protobuf.Duration](#google-protobuf-Duration) |  | Как часто ведомый спрашивает состояние главного. По умолчанию 10s. |
+| push_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | Таймаут межузлового вызова: рассылка состояния и опрос узлов для ListServers. По умолчанию 2s. |
+| startup_peer_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | Сколько главный ждёт ответа всех ведомых после старта, прежде чем открыть запись. По умолчанию 30s. |
+
+
+
+
+
+
 <a name="dnsmgr-config-v1-Config"></a>
 
 ### Config
@@ -64,6 +89,7 @@ protovalidate. Правила ниже относятся к конфигу по
 | rescan_interval | [google.protobuf.Duration](#google-protobuf-Duration) |  | Период полного перечитывания resolv.conf и проверки резервного диска. По умолчанию 30s. |
 | listen | [Listen](#dnsmgr-config-v1-Listen) |  | Слушатели gRPC. |
 | log | [Log](#dnsmgr-config-v1-Log) |  | Логирование. |
+| cluster | [Cluster](#dnsmgr-config-v1-Cluster) |  | Кластер из нескольких узлов. По умолчанию role standalone: узел работает один, и остальные поля блока не задаются. |
 
 
 
@@ -99,6 +125,22 @@ protovalidate. Правила ниже относятся к конфигу по
 | level | [LogLevel](#dnsmgr-config-v1-LogLevel) |  | Уровень. По умолчанию info. |
 | format | [LogFormat](#dnsmgr-config-v1-LogFormat) |  | Формат записей. По умолчанию text. |
 | add_source | [bool](#bool) |  | Добавлять в записи файл и строку вызова. По умолчанию false. |
+
+
+
+
+
+
+<a name="dnsmgr-config-v1-Peer"></a>
+
+### Peer
+Другой узел кластера.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| node_id | [string](#string) |  | node_id этого узла, как в его конфиге. |
+| address | [string](#string) |  | Адрес host:port его межузлового слушателя (cluster.listen). |
 
 
 
@@ -159,6 +201,20 @@ protovalidate. Правила ниже относятся к конфигу по
 | LOG_LEVEL_INFO | 2 | Изменения состояния и внешние изменения файла. |
 | LOG_LEVEL_WARN | 3 | Только предупреждения и ошибки. |
 | LOG_LEVEL_ERROR | 4 | Только ошибки. |
+
+
+
+<a name="dnsmgr-config-v1-Role"></a>
+
+### Role
+Роль узла в кластере.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| ROLE_UNSPECIFIED | 0 | Не задана; в конфиге недопустима. |
+| ROLE_STANDALONE | 1 | Узел без кластера. |
+| ROLE_PRIMARY | 2 | Главный: выполняет запись и рассылает состояние ведомым. |
+| ROLE_FOLLOWER | 3 | Ведомый: пересылает запись главному и принимает его состояние. |
 
 
  
