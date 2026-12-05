@@ -169,6 +169,8 @@ func ioErr(errno syscall.Errno) error {
 	return &os.PathError{Op: "open", Path: "state.json", Err: errno}
 }
 
+const nodeB = "ctrl-b"
+
 var newerSchemaDoc = []byte(`{"schema_version": 2, "generation": 99}` + "\n")
 
 // A committed change is in both copies before Save returns, stamped
@@ -1142,7 +1144,7 @@ func TestStore_Commit(t *testing.T) {
 	remote := dns.State{
 		Servers:    []netip.Addr{srvA, srvB},
 		Generation: 5,
-		NodeID:     "ctrl-b",
+		NodeID:     nodeB,
 		UpdatedAt:  fixedNow.Add(-time.Hour),
 	}
 
@@ -1213,7 +1215,7 @@ func TestStore_Commit_backupWriteFailsRestoresPrevious(t *testing.T) {
 			e := newEnv(t)
 			s := e.store()
 			cur := save(t, s, dns.State{}, srvA)
-			next := dns.State{Servers: []netip.Addr{srvB}, Generation: 7, NodeID: "ctrl-b", UpdatedAt: fixedNow}
+			next := dns.State{Servers: []netip.Addr{srvB}, Generation: 7, NodeID: nodeB, UpdatedAt: fixedNow}
 
 			e.fsys.FailPath(tt.op, e.backupSub(), 1, tt.err)
 
@@ -1245,4 +1247,24 @@ func TestStore_Commit_primaryNotDurable(t *testing.T) {
 	require.ErrorIs(t, err, atomicwrite.ErrNotDurable)
 	assert.Equal(t, cur, st)
 	assert.Equal(t, cur, e.load(t))
+}
+
+// When the restore fails too, the store reports corruption: the primary
+// holds the newer state, which is only the primary node's state, so a
+// restart that loads it is safe.
+func TestStore_Commit_restoreFails(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.store()
+	cur := save(t, s, dns.State{}, srvA)
+	next := dns.State{Servers: []netip.Addr{srvB}, Generation: 7, NodeID: nodeB, UpdatedAt: fixedNow}
+
+	e.fsys.FailPath(atomicwritetest.OpRename, e.backup(), 1, errInjected).
+		FailPath(atomicwritetest.OpRename, e.primary(), 2, errInjected)
+
+	_, err := s.Commit(t.Context(), cur, next)
+
+	require.ErrorIs(t, err, dns.ErrStateCorrupted)
+	e.assertNoTemp(t)
+	assert.Equal(t, next, e.load(t))
 }
