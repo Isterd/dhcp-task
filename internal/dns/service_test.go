@@ -1175,3 +1175,17 @@ func TestService_holdWrites(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint64(4), o.Desired.Generation)
 }
+
+func TestService_Observe_readError(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "nameserver 10.0.0.1\n")
+	e.file.readErrAt = 1
+	s := e.service(gen(1, srv1))
+
+	o, err := s.Observe(t.Context())
+
+	require.ErrorIs(t, err, errInjected)
+	assert.Equal(t, dns.StatusUnknown, o.Status)
+	_, err = s.Observe(t.Context())
+	require.NoError(t, err)
+}

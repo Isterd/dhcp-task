@@ -151,7 +151,7 @@ func (s *Service) Observe(ctx context.Context) (Observation, error) {
 
 	snap, err := s.file.Read(ctx)
 	if err != nil {
-		return s.result(snap, err), nil
+		return s.result(snap, err), fmt.Errorf("observe resolv.conf: %w", err)
 	}
 
 	external := s.record(snap)

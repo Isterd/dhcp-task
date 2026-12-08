@@ -800,3 +800,59 @@ func TestNew_unknownPolicy(t *testing.T) {
 
 	require.Error(t, err)
 }
+
+type transientReadFile struct {
+	reads   int
+	applies int
+}
+
+func (f *transientReadFile) Read(context.Context) (dns.FileSnapshot, error) {
+	f.reads++
+	if f.reads == 1 {
+		return dns.FileSnapshot{}, errInjected
+	}
+
+	addr := "192.0.2.53"
+	if f.applies > 0 {
+		addr = "10.0.0.53"
+	}
+
+	return dns.FileSnapshot{
+		Exists:      true,
+		Nameservers: []netip.Addr{netip.MustParseAddr(addr)},
+		Fingerprint: dns.Fingerprint(addr),
+	}, nil
+}
+
+func (f *transientReadFile) Apply(context.Context, dns.FileSnapshot, []netip.Addr) (dns.Fingerprint, error) {
+	f.applies++
+
+	return dns.Fingerprint("10.0.0.53"), nil
+}
+
+// Storage availability is unrelated to the read-error/startup contract.
+type observationService struct{ *dns.Service }
+
+func (*observationService) CheckWrites(context.Context) error { return nil }
+
+func TestReconciler_startRealObserveFails(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		file := &transientReadFile{}
+		svc := dns.New(
+			dns.Config{MaxServers: 3},
+			dns.State{Generation: 1, Servers: []netip.Addr{netip.MustParseAddr("10.0.0.53")}},
+			nil,
+			file,
+			time.Now,
+			slog.New(slog.DiscardHandler),
+		)
+		h := runService(t, reconciler.PolicyReport, &observationService{Service: svc}, nil)
+		require.Zero(t, file.applies)
+
+		h.signal()
+
+		assert.Equal(t, 1, file.applies)
+		assert.Equal(t, dns.StatusInSync, svc.List(t.Context()).Status)
+	})
+}

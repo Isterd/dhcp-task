@@ -559,3 +559,5 @@ log:
 | 2026-12-02 | `last_external_change_at` не хранится на диске | Меняет формат состояния ради поля, которое после рестарта и так неизвестно; ограничение описано |
 
 | 2026-12-09 | Компенсация уже заменённого backup выполняется до primary; её отказ даёт STATE_CORRUPTED | REQ-5, REQ-6: после отказа команды и потери системного диска не восстанавливать отвергнутое изменение. Проверка: TestStore_Save_backupReplacedThenPrimaryLost, TestStore_Save_backupCompensationFails |
+
+| 2026-12-09 | Observe возвращает ошибку чтения вместе с UNKNOWN; неуспешное чтение не расходует стартовое применение | REQ-4: проверка TestService_Observe_readError и TestReconciler_startRealObserveFails связывает реальный сервис с reconciler, а не только fake |
