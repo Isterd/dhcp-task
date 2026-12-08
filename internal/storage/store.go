@@ -335,22 +335,34 @@ func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
 
 // compensate writes cur's servers with a generation above the rejected one,
 // so a restart cannot bring the rejected change back.
-func (s *Store) compensate(cur, rejected dns.State, cause error, _ bool) (dns.State, error) {
+func (s *Store) compensate(cur, rejected dns.State, cause error, backupReplaced bool) (dns.State, error) {
 	back := s.stamp(cur.Servers, rejected.Generation+1)
-	if err := s.writeCopy(s.PrimaryPath(), back); err != nil {
-		s.log.Error(
-			"compensating write failed, state copies diverged",
-			"rejected_generation", rejected.Generation,
-			"cause", cause,
-			logattr.Err, err,
-		)
 
-		return dns.State{}, fmt.Errorf(
-			"%w: %w; compensating write: %w",
-			dns.ErrStateCorrupted,
-			cause,
-			err,
-		)
+	paths := []string{s.PrimaryPath()}
+	if backupReplaced {
+		// Restore the surviving backup first: the system disk may be lost
+		// immediately after the client receives the rejection.
+		paths = []string{s.BackupPath(), s.PrimaryPath()}
+	}
+
+	for _, path := range paths {
+		if err := s.writeCopy(path, back); err != nil {
+			s.log.Error(
+				"compensating write failed, state copies diverged",
+				logattr.Path, path,
+				"rejected_generation", rejected.Generation,
+				"cause", cause,
+				logattr.Err, err,
+			)
+
+			return dns.State{}, fmt.Errorf(
+				"%w: %w; compensating write to %s: %w",
+				dns.ErrStateCorrupted,
+				cause,
+				path,
+				err,
+			)
+		}
 	}
 
 	s.log.Warn(

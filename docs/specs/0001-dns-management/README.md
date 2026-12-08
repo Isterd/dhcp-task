@@ -107,7 +107,7 @@ Backup недоступен, если `backup.dir` не существует, н
 - чтение работает;
 - health `dnsmgr.v1.DnsWriteService` → `NOT_SERVING`, пока backup недоступен.
 
-Если запись backup упала после записи primary (в том числе `ENOSPC`, который проба не ловит), выполняется компенсирующая запись: primary с прежними серверами и `generation + 2`, in-memory = прежние серверы с `generation + 2`, клиенту `BACKUP_UNAVAILABLE`. Если упала и компенсация — `STATE_CORRUPTED`: это состояние **защёлкивается** до рестарта, все write-RPC отвечают `STATE_CORRUPTED`, write health `NOT_SERVING`, возврат backup его не снимает.
+Если запись backup упала после записи primary (в том числе `ENOSPC`, который проба не ловит), выполняется компенсирующая запись: primary с прежними серверами и `generation + 2`, in-memory = прежние серверы с `generation + 2`, клиенту `BACKUP_UNAVAILABLE`. Если backup уже заменён, но fsync его каталога отказал, компенсация сначала закрепляет прежний список с поколением N+2 на backup, затем в primary. Без подтверждённого восстановления нельзя обещать «ничего не изменилось». Если упала и компенсация — `STATE_CORRUPTED`: это состояние **защёлкивается** до рестарта, все write-RPC отвечают `STATE_CORRUPTED`, write health `NOT_SERVING`, возврат backup его не снимает.
 
 При `backup.required: false` запись идёт только в primary с `Warn`, write health остаётся `SERVING`. Когда backup снова доступен, периодическая проверка (раз в `rescan_interval`, под мьютексом записи) переписывает устаревшую копию backup из primary.
 
@@ -557,3 +557,5 @@ log:
 | 2026-12-02 | Unspecified, multicast и IPv4-mapped IPv6 → `InvalidArgument` | Такие адреса не годятся резолверу как nameserver |
 | 2026-12-02 | `max_servers` проверяется в конфиге в пределах `1..3` | Больше трёх glibc не использует (`MAXNS`) |
 | 2026-12-02 | `last_external_change_at` не хранится на диске | Меняет формат состояния ради поля, которое после рестарта и так неизвестно; ограничение описано |
+
+| 2026-12-09 | Компенсация уже заменённого backup выполняется до primary; её отказ даёт STATE_CORRUPTED | REQ-5, REQ-6: после отказа команды и потери системного диска не восстанавливать отвергнутое изменение. Проверка: TestStore_Save_backupReplacedThenPrimaryLost, TestStore_Save_backupCompensationFails |

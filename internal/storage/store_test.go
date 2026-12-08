@@ -1268,3 +1268,35 @@ func TestStore_Commit_restoreFails(t *testing.T) {
 	e.assertNoTemp(t)
 	assert.Equal(t, next, e.load(t))
 }
+
+func TestStore_Save_backupReplacedThenPrimaryLost(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.store()
+	cur := save(t, s, dns.State{}, srvA)
+
+	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.backupSub(), 1, errInjected)
+
+	st, err := s.Save(t.Context(), cur, []netip.Addr{srvB})
+
+	require.ErrorIs(t, err, dns.ErrBackupUnavailable)
+	require.NotErrorIs(t, err, dns.ErrStateCorrupted)
+	require.NoError(t, os.RemoveAll(e.cfg.StateDir))
+	assert.Equal(t, st, e.load(t))
+	assert.Equal(t, []netip.Addr{srvA}, st.Servers)
+	assert.Equal(t, uint64(3), st.Generation)
+}
+
+func TestStore_Save_backupCompensationFails(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.store()
+	cur := save(t, s, dns.State{}, srvA)
+
+	e.fsys.FailPath(atomicwritetest.OpSyncDir, e.backupSub(), 1, errInjected).
+		FailPath(atomicwritetest.OpRename, e.backup(), 2, errInjected)
+
+	_, err := s.Save(t.Context(), cur, []netip.Addr{srvB})
+
+	require.ErrorIs(t, err, dns.ErrStateCorrupted)
+}
