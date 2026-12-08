@@ -429,3 +429,21 @@ func TestHandler_ListServers_nodes(t *testing.T) {
 		assert.Empty(t, list(t, nil).GetNodes())
 	})
 }
+
+// Exercise both conversion directions through the peer and handlers.
+func TestClusterHandler_emptyIntent(t *testing.T) {
+	t.Parallel()
+
+	st := state(2)
+	st.ApplyEmpty = true
+	svc := &replica{st: state(1, srv1)}
+	conn := node(svc, cluster.RoleFollower, nil)
+	peer := clusterhandler.NewPeer(nodeB, cluster.RoleFollower, conn)
+	result, err := peer.Push(t.Context(), st)
+	require.NoError(t, err)
+	require.True(t, result.Accepted)
+	remote, err := peer.GetState(t.Context())
+	require.NoError(t, err)
+	assert.True(t, remote.State.ApplyEmpty)
+	assert.Empty(t, remote.State.Servers)
+}

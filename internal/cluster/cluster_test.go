@@ -731,6 +731,7 @@ func TestStartup_sameGeneration(t *testing.T) {
 		wantOpen bool
 	}{
 		{name: "matching", own: state(5, srv1), remotes: []dns.State{state(5, srv1)}, wantOpen: true},
+		{name: "empty_intent_conflict", own: dns.State{Generation: 5, ApplyEmpty: true}, remotes: []dns.State{state(5)}},
 		{name: "local_conflict", own: state(5, srv1), remotes: []dns.State{state(5, "10.0.0.2")}},
 		{name: "peer_conflict", own: state(1, srv1), remotes: []dns.State{state(5, srv1), state(5, "10.0.0.2")}},
 	}

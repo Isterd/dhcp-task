@@ -150,7 +150,7 @@ func (s *Startup) newest(answers []*Remote) (dns.State, []string, bool) {
 func startupConflict(reference dns.State, answers []*Remote) bool {
 	for _, r := range answers {
 		if r != nil && r.Role == RoleFollower && r.State.Generation == reference.Generation &&
-			!slices.Equal(r.State.Servers, reference.Servers) {
+			(!slices.Equal(r.State.Servers, reference.Servers) || r.State.ApplyEmpty != reference.ApplyEmpty) {
 			return true
 		}
 	}

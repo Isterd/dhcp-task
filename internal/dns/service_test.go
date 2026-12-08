@@ -78,7 +78,10 @@ func (f *fakeStore) Save(
 		return f.onSave(cur, servers)
 	}
 
-	return dns.State{Servers: slices.Clone(servers), Generation: cur.Generation + 1}, nil
+	return dns.State{
+		Servers: slices.Clone(servers), Generation: cur.Generation + 1,
+		ApplyEmpty: len(servers) == 0 && (len(cur.Servers) > 0 || cur.ApplyEmpty),
+	}, nil
 }
 
 func (f *fakeStore) Commit(_ context.Context, cur, next dns.State) (dns.State, error) {
@@ -1066,6 +1069,7 @@ func TestService_Adopt(t *testing.T) {
 		{name: "too_many_servers", state: gen(6, srv1, srv2, srv3, "10.0.0.4"), want: dns.ErrTooManyServers},
 		{name: "duplicate_server", state: gen(6, srv1, srv1)},
 		{name: "invalid_server", state: dns.State{Generation: 6, Servers: []netip.Addr{{}}}},
+		{name: "invalid_empty_intent", state: dns.State{Generation: 6, ApplyEmpty: true, Servers: addrs(srv1)}},
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {

@@ -196,8 +196,8 @@ func (s *Service) Reapply(ctx context.Context) (Observation, error) {
 	switch {
 	case s.state.Generation == 0, o.Status == StatusUnmanaged:
 		return o, nil
-	case len(s.state.Servers) == 0 && len(snap.Nameservers) > 0 && !s.applyPending:
-		// Never wipe all DNS automatically (see the reconciler's drifted);
+	case len(s.state.Servers) == 0 && len(snap.Nameservers) > 0 && !s.applyPending && !s.state.ApplyEmpty:
+		// Never wipe an unconfigured empty state (see drifted);
 		// finishing an explicit remove-all that failed to apply is fine.
 		return o, nil
 	case o.Status == StatusInSync:
@@ -441,7 +441,7 @@ func (s *Service) adoptable(st State) error {
 	case s.corrupted:
 		return ErrStateCorrupted
 	case st.Generation < cur.Generation,
-		st.Generation == cur.Generation && slices.Equal(st.Servers, cur.Servers):
+		st.Generation == cur.Generation && slices.Equal(st.Servers, cur.Servers) && st.ApplyEmpty == cur.ApplyEmpty:
 		return fmt.Errorf("generation %d, this node has %d: %w", st.Generation, cur.Generation, ErrNotNewer)
 	case st.Generation == cur.Generation:
 		s.log.Error(
@@ -453,7 +453,17 @@ func (s *Service) adoptable(st State) error {
 		)
 
 		return fmt.Errorf("generation %d: %w", st.Generation, ErrStateConflict)
-	case len(st.Servers) > s.cfg.MaxServers:
+	}
+
+	return s.validateState(st)
+}
+
+func (s *Service) validateState(st State) error {
+	if st.ApplyEmpty && (len(st.Servers) != 0 || st.Generation == 0) {
+		return &InvalidServerError{Reason: "apply_empty requires a generation and no servers"}
+	}
+
+	if len(st.Servers) > s.cfg.MaxServers {
 		return fmt.Errorf(
 			"%d servers, max %d: %w",
 			len(st.Servers),

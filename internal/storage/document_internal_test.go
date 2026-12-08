@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/netip"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func TestDocument_roundTrip(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, sampleState(), got)
-	assert.Contains(t, string(data), `"schema_version": 1`)
+	assert.Contains(t, string(data), `"schema_version": 2`)
 	assert.Contains(t, string(data), `"checksum": "sha256:`)
 }
 
@@ -50,7 +51,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 
 	doc := string(valid)
 	schema := func(v string) string {
-		return strings.Replace(doc, `"schema_version": 1`, `"schema_version": `+v, 1)
+		return strings.Replace(doc, `"schema_version": 2`, `"schema_version": `+v, 1)
 	}
 
 	tests := []struct {
@@ -64,7 +65,7 @@ func TestDocument_decodeRejects(t *testing.T) {
 			`"generation": 43`,
 			1,
 		), want: errBadChecksum},
-		{name: "newer_schema", data: schema("2"), want: errNewerSchema},
+		{name: "newer_schema", data: schema("3"), want: errNewerSchema},
 		{name: "zero_schema", data: schema("0"), want: errBadSchema},
 		{name: "trailing", data: doc + "{}", want: errTrailingData},
 		{name: "trailing_brace", data: doc + "}", want: errTrailingData},
@@ -132,4 +133,33 @@ func FuzzDecode(f *testing.F) {
 		assert.Equal(t, st.Generation, st2.Generation)
 		assert.Equal(t, st.Servers, st2.Servers)
 	})
+}
+
+func TestDocument_emptyIntent(t *testing.T) {
+	t.Parallel()
+
+	st := dns.State{Generation: 2, Servers: []netip.Addr{}, ApplyEmpty: true}
+	data, err := encode(st)
+	require.NoError(t, err)
+	got, err := decode(bytes.NewReader(data))
+	require.NoError(t, err)
+	assert.Equal(t, st, got)
+}
+
+// Schema 1 never recorded a clear intent. Its existing checksum stays valid.
+func TestDocument_legacy(t *testing.T) {
+	t.Parallel()
+
+	doc := document{SchemaVersion: 1, Generation: 2, Servers: []string{}}
+	sum, err := checksum(doc)
+	require.NoError(t, err)
+
+	doc.Checksum = sum
+	raw, err := json.Marshal(doc)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "apply_empty")
+	got, err := decode(bytes.NewReader(raw))
+	require.NoError(t, err)
+	assert.False(t, got.ApplyEmpty)
+	assert.Equal(t, uint64(2), got.Generation)
 }

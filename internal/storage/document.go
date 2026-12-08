@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	schemaVersion   = 1
+	schemaVersion   = 2
 	maxDocumentSize = 1 << 20
 	checksumPrefix  = "sha256:"
 )
@@ -37,12 +37,14 @@ type document struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 	NodeID        string    `json:"node_id"`
 	Servers       []string  `json:"servers"`
+	ApplyEmpty    bool      `json:"apply_empty,omitempty"`
 	Checksum      string    `json:"checksum"`
 }
 
 func encode(s dns.State) ([]byte, error) {
 	doc := document{
 		SchemaVersion: schemaVersion,
+		ApplyEmpty:    s.ApplyEmpty,
 		Generation:    s.Generation,
 		UpdatedAt:     s.UpdatedAt.UTC(),
 		NodeID:        s.NodeID,
@@ -104,6 +106,10 @@ func verify(doc document) error {
 		return fmt.Errorf("%w: %d", errBadSchema, doc.SchemaVersion)
 	}
 
+	if doc.ApplyEmpty && (doc.SchemaVersion < 2 || len(doc.Servers) != 0 || doc.Generation == 0) {
+		return fmt.Errorf("%w: apply_empty requires schema 2, a generation and no servers", errBadSchema)
+	}
+
 	want := doc.Checksum
 	doc.Checksum = ""
 
@@ -122,6 +128,7 @@ func verify(doc document) error {
 func toState(doc document) (dns.State, error) {
 	s := dns.State{
 		Generation: doc.Generation,
+		ApplyEmpty: doc.ApplyEmpty,
 		NodeID:     doc.NodeID,
 		UpdatedAt:  doc.UpdatedAt,
 		Servers:    make([]netip.Addr, 0, len(doc.Servers)),

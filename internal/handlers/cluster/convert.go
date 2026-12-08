@@ -13,6 +13,7 @@ import (
 func toProtoReplicated(st dns.State) *dnsmgrv1.ReplicatedState {
 	out := &dnsmgrv1.ReplicatedState{
 		Generation: st.Generation,
+		ApplyEmpty: st.ApplyEmpty,
 		NodeId:     st.NodeID,
 		Servers:    make([]string, 0, len(st.Servers)),
 	}
@@ -31,6 +32,7 @@ func toProtoReplicated(st dns.State) *dnsmgrv1.ReplicatedState {
 func fromProtoReplicated(p *dnsmgrv1.ReplicatedState) (dns.State, error) {
 	st := dns.State{
 		Generation: p.GetGeneration(),
+		ApplyEmpty: p.GetApplyEmpty(),
 		NodeID:     p.GetNodeId(),
 		Servers:    make([]netip.Addr, 0, len(p.GetServers())),
 	}

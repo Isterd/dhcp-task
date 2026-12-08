@@ -33,7 +33,9 @@ type ReplicatedState struct {
 	// Когда главный сделал запись.
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// Серверы в порядке опроса.
-	Servers       []string `protobuf:"bytes,4,rep,name=servers,proto3" json:"servers,omitempty"`
+	Servers []string `protobuf:"bytes,4,rep,name=servers,proto3" json:"servers,omitempty"`
+	// Пустой desired получен явным удалением последнего DNS; можно применить после рестарта.
+	ApplyEmpty    bool `protobuf:"varint,5,opt,name=apply_empty,json=applyEmpty,proto3" json:"apply_empty,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -94,6 +96,13 @@ func (x *ReplicatedState) GetServers() []string {
 		return x.Servers
 	}
 	return nil
+}
+
+func (x *ReplicatedState) GetApplyEmpty() bool {
+	if x != nil {
+		return x.ApplyEmpty
+	}
+	return false
 }
 
 // Запрос PushState.
@@ -311,7 +320,7 @@ var File_dnsmgr_v1_cluster_proto protoreflect.FileDescriptor
 
 const file_dnsmgr_v1_cluster_proto_rawDesc = "" +
 	"\n" +
-	"\x17dnsmgr/v1/cluster.proto\x12\tdnsmgr.v1\x1a\x1bbuf/validate/validate.proto\x1a\x13dnsmgr/v1/dns.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xaf\x01\n" +
+	"\x17dnsmgr/v1/cluster.proto\x12\tdnsmgr.v1\x1a\x1bbuf/validate/validate.proto\x1a\x13dnsmgr/v1/dns.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd0\x01\n" +
 	"\x0fReplicatedState\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
@@ -319,7 +328,9 @@ const file_dnsmgr_v1_cluster_proto_rawDesc = "" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x129\n" +
 	"\n" +
 	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12(\n" +
-	"\aservers\x18\x04 \x03(\tB\x0e\xbaH\v\x92\x01\b\x10\x10\"\x04r\x02p\x01R\aservers\"L\n" +
+	"\aservers\x18\x04 \x03(\tB\x0e\xbaH\v\x92\x01\b\x10\x10\"\x04r\x02p\x01R\aservers\x12\x1f\n" +
+	"\vapply_empty\x18\x05 \x01(\bR\n" +
+	"applyEmpty\"L\n" +
 	"\x10PushStateRequest\x128\n" +
 	"\x05state\x18\x01 \x01(\v2\x1a.dnsmgr.v1.ReplicatedStateB\x06\xbaH\x03\xc8\x01\x01R\x05state\"Z\n" +
 	"\x11PushStateResponse\x12\x1a\n" +

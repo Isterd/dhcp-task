@@ -304,11 +304,11 @@ func (l *loop) checkWrites(ctx context.Context) {
 	l.r.health.SetWriteServing(serving)
 }
 
-// An empty desired over a file with servers is never applied automatically:
-// on disk it looks the same as a rolled-back bootstrap import, and wiping
-// all DNS takes an explicit remove.
+// An empty desired may clear existing DNS only when an explicit removal
+// was persisted. Legacy empty states and rolled-back bootstrap imports
+// must not wipe a DHCP-provided list.
 func drifted(obs dns.Observation) bool {
-	if len(obs.Desired.Servers) == 0 && len(obs.Applied) > 0 {
+	if len(obs.Desired.Servers) == 0 && len(obs.Applied) > 0 && !obs.Desired.ApplyEmpty {
 		return false
 	}
 

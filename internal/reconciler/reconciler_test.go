@@ -614,6 +614,13 @@ func TestReconciler_startWithDrift(t *testing.T) {
 		{name: "missing_file", obs: dns.Observation{Status: dns.StatusUnknown, Desired: dns.State{Generation: 3}}, want: 1},
 		{name: "generation_zero_missing", obs: dns.Observation{Status: dns.StatusUnknown}, want: 0},
 		{name: "unmanaged_enforce", obs: obs(dns.StatusUnmanaged, 3), want: 0},
+		{name: "explicit_remove_all", obs: func() dns.Observation {
+			o := obs(dns.StatusDrifted, 2)
+			o.Desired.ApplyEmpty = true
+			o.Applied = []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+
+			return o
+		}(), want: 1},
 		{name: "empty_desired_over_servers", obs: func() dns.Observation {
 			o := obs(dns.StatusDrifted, 2)
 			o.Applied = []netip.Addr{netip.MustParseAddr("192.0.2.1")}

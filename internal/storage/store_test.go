@@ -19,6 +19,7 @@ import (
 	"github.com/yadro/dnsmgr/internal/dns"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite"
 	"github.com/yadro/dnsmgr/internal/fsutil/atomicwrite/atomicwritetest"
+	"github.com/yadro/dnsmgr/internal/resolvfile"
 	"github.com/yadro/dnsmgr/internal/storage"
 )
 
@@ -171,7 +172,7 @@ func ioErr(errno syscall.Errno) error {
 
 const nodeB = "ctrl-b"
 
-var newerSchemaDoc = []byte(`{"schema_version": 2, "generation": 99}` + "\n")
+var newerSchemaDoc = []byte(`{"schema_version": 3, "generation": 99}` + "\n")
 
 // A committed change is in both copies before Save returns, stamped
 // with the node id.
@@ -1299,4 +1300,58 @@ func TestStore_Save_backupCompensationFails(t *testing.T) {
 	_, err := s.Save(t.Context(), cur, []netip.Addr{srvB})
 
 	require.ErrorIs(t, err, dns.ErrStateCorrupted)
+}
+
+// A failed final removal must remain distinguishable from an unconfigured
+// empty list, including when only the backup disk survives the restart.
+func TestStore_removeAllRestart(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	store := e.store()
+	initial := save(t, store, e.load(t), srvA)
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	require.NoError(t, os.WriteFile(path, []byte("search corp\nnameserver 10.0.0.1\n"), 0o600))
+	rf, err := resolvfile.New(path, resolvfile.ModeAuto, atomicwrite.OS{}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	failing := &failedApply{ResolvFile: rf}
+	cfg := dns.Config{MaxServers: 3, BackupRequired: true}
+	svc := dns.New(cfg, initial, store, failing, time.Now, slog.New(slog.DiscardHandler))
+	_, err = svc.Remove(t.Context(), []string{srvA.String()})
+	require.ErrorIs(t, err, dns.ErrApply)
+	require.True(t, svc.Snapshot().ApplyEmpty)
+	require.NoError(t, os.RemoveAll(e.cfg.StateDir))
+	restored := e.load(t)
+	require.True(t, restored.ApplyEmpty)
+	restarted := dns.New(cfg, restored, e.store(), rf, time.Now, slog.New(slog.DiscardHandler))
+	obs, err := restarted.Reapply(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, dns.StatusInSync, obs.Status)
+
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "search corp\n", string(raw))
+}
+
+type failedApply struct{ dns.ResolvFile }
+
+func (*failedApply) Apply(context.Context, dns.FileSnapshot, []netip.Addr) (dns.Fingerprint, error) {
+	return "", errInjected
+}
+
+func TestStore_compensatePreservesEmptyIntent(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cur := save(t, e.store(), e.load(t), srvA)
+	cleared := save(t, e.store(), cur)
+	require.True(t, cleared.ApplyEmpty)
+	e.fsys.FailPath(atomicwritetest.OpRename, e.backupSub(), 1, errInjected)
+	back, err := e.store().Save(t.Context(), cleared, []netip.Addr{srvB})
+	require.ErrorIs(t, err, dns.ErrBackupUnavailable)
+	assert.True(t, back.ApplyEmpty)
+	assert.Empty(t, back.Servers)
+	restored := e.load(t)
+	assert.Equal(t, back.Generation, restored.Generation)
+	assert.True(t, restored.ApplyEmpty)
+	assert.Empty(t, restored.Servers)
 }

@@ -144,7 +144,10 @@ func (s *Store) Load(ctx context.Context) (dns.State, error) {
 // it; after dns.ErrStateCorrupted the state is unusable. A failed backup write
 // is rolled back with generation cur+2.
 func (s *Store) Save(ctx context.Context, cur dns.State, servers []netip.Addr) (dns.State, error) {
-	return s.persist(ctx, cur, s.stamp(servers, cur.Generation+1), s.compensate)
+	next := s.stamp(servers, cur.Generation+1)
+	next.ApplyEmpty = len(servers) == 0 && (len(cur.Servers) > 0 || cur.ApplyEmpty)
+
+	return s.persist(ctx, cur, next, s.compensate)
 }
 
 // Commit writes next as is: a state committed by another node keeps its
@@ -337,6 +340,7 @@ func (s *Store) inspect(path string, cur dns.State) (backupCheck, error) {
 // so a restart cannot bring the rejected change back.
 func (s *Store) compensate(cur, rejected dns.State, cause error, backupReplaced bool) (dns.State, error) {
 	back := s.stamp(cur.Servers, rejected.Generation+1)
+	back.ApplyEmpty = cur.ApplyEmpty
 
 	paths := []string{s.PrimaryPath()}
 	if backupReplaced {
@@ -698,6 +702,6 @@ func pick(primary, backup copyResult, log *slog.Logger) (dns.State, bool, bool) 
 }
 
 func sameState(a, b dns.State) bool {
-	return a.Generation == b.Generation && a.NodeID == b.NodeID &&
+	return a.Generation == b.Generation && a.ApplyEmpty == b.ApplyEmpty && a.NodeID == b.NodeID &&
 		a.UpdatedAt.Equal(b.UpdatedAt) && slices.Equal(a.Servers, b.Servers)
 }

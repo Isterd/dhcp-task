@@ -103,7 +103,7 @@
 
 ## Хранение и восстановление
 
-`<state_dir>/state.json` и `<backup.dir>/dnsmgr/state.json` — JSON с `schema_version`, `generation`, `node_id`, `updated_at`, `servers` и checksum. Запись — через `atomicwrite`.
+`<state_dir>/state.json` и `<backup.dir>/dnsmgr/state.json` — JSON с `schema_version`, `generation`, `node_id`, `updated_at`, `servers`, необязательным `apply_empty` и checksum. Схема 2 читает схему 1 с `apply_empty=false`; старый бинарник схему 2 не читает. Признак true сохраняет намерение удалить последний DNS после рестарта и передаётся между контроллерами. Запись — через `atomicwrite`.
 
 | Ситуация на старте | Что происходит |
 |---|---|

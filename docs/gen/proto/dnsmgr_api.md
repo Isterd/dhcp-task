@@ -324,6 +324,7 @@ Desired, как его записал главный.
 | node_id | [string](#string) |  | Узел, сделавший запись (всегда главный). |
 | updated_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | Когда главный сделал запись. |
 | servers | [string](#string) | repeated | Серверы в порядке опроса. |
+| apply_empty | [bool](#bool) |  | Пустой desired получен явным удалением последнего DNS; можно применить после рестарта. |
 
 
 

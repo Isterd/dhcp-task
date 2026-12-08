@@ -281,28 +281,42 @@ func TestApp_notSocket(t *testing.T) {
 // desired once, even under report.
 func TestApp_startWithDrift(t *testing.T) {
 	t.Parallel()
-	cfg := testConfig(t, t.TempDir())
-	first := startApp(t, cfg)
-	_, err := first.write.AddServers(
-		t.Context(),
-		&dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")},
-	)
-	require.NoError(t, err)
-	first.cancel()
-	require.NoError(t, first.wait())
-	require.NoError(
-		t,
-		os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600),
-	)
 
-	r := startApp(t, cfg)
+	for _, removeAll := range []bool{false, true} {
+		name := "nonempty"
+		if removeAll {
+			name = "explicit_empty"
+		}
 
-	require.Eventually(t, func() bool {
-		resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := testConfig(t, t.TempDir())
+			first := startApp(t, cfg)
+			_, err := first.write.AddServers(t.Context(), &dnsmgrv1.AddServersRequest{Servers: servers("10.0.0.1")})
+			require.NoError(t, err)
 
-		return err == nil && resp.GetState().GetStatus() == dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC
-	}, eventually, tick)
-	assert.Equal(t, "nameserver 10.0.0.1\n", readFile(t, cfg.GetResolvConfPath()))
+			if removeAll {
+				_, err = first.write.RemoveServers(t.Context(), &dnsmgrv1.RemoveServersRequest{Servers: servers("10.0.0.1")})
+				require.NoError(t, err)
+			}
+
+			first.cancel()
+			require.NoError(t, first.wait())
+			require.NoError(t, os.WriteFile(cfg.GetResolvConfPath(), []byte("nameserver 192.0.2.1\n"), 0o600))
+			r := startApp(t, cfg)
+			require.Eventually(t, func() bool {
+				resp, err := r.read.ListServers(t.Context(), &dnsmgrv1.ListServersRequest{})
+				return err == nil && resp.GetState().GetStatus() == dnsmgrv1.SyncStatus_SYNC_STATUS_IN_SYNC
+			}, eventually, tick)
+
+			want := "nameserver 10.0.0.1\n"
+			if removeAll {
+				want = ""
+			}
+
+			assert.Equal(t, want, readFile(t, cfg.GetResolvConfPath()))
+		})
+	}
 }
 
 // dnsmgrd learns the file before serving, so a change made between
