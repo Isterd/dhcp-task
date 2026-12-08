@@ -79,6 +79,13 @@ func New(
 	}
 }
 
+func (s *Service) Snapshot() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.state.Clone()
+}
+
 func (s *Service) Generation() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()

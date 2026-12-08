@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 type starter interface {
 	adopter
+	Snapshot() dns.State
 	Bootstrap(ctx context.Context)
 	ReleaseWrites()
 }
@@ -49,7 +51,13 @@ func (s *Startup) Run(ctx context.Context) error {
 		return nil //nolint:nilerr // a stop during the poll is not a failure; writes stay closed
 	}
 
-	best, missing := s.newest(answers)
+	best, missing, conflict := s.newest(answers)
+	if conflict {
+		s.log.Error("conflicting states at startup, writes remain closed")
+		<-ctx.Done()
+
+		return nil
+	}
 
 	// A newer state must not be lost to the timeout: keep trying.
 	if best.Generation > s.svc.Generation() && !s.adopt(ctx, best) {
@@ -114,7 +122,7 @@ func (s *Startup) ask(ctx context.Context, p Peer) *Remote {
 	}
 }
 
-func (s *Startup) newest(answers []*Remote) (dns.State, []string) {
+func (s *Startup) newest(answers []*Remote) (dns.State, []string, bool) {
 	var (
 		best    dns.State
 		missing []string
@@ -131,7 +139,23 @@ func (s *Startup) newest(answers []*Remote) (dns.State, []string) {
 		}
 	}
 
-	return best, missing
+	reference := s.svc.Snapshot()
+	if best.Generation > reference.Generation {
+		reference = best
+	}
+
+	return best, missing, startupConflict(reference, answers)
+}
+
+func startupConflict(reference dns.State, answers []*Remote) bool {
+	for _, r := range answers {
+		if r != nil && r.Role == RoleFollower && r.State.Generation == reference.Generation &&
+			!slices.Equal(r.State.Servers, reference.Servers) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (s *Startup) adopt(ctx context.Context, st dns.State) bool {

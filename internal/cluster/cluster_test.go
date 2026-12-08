@@ -96,6 +96,13 @@ func (f *fakeService) Remove(ctx context.Context, servers []string) (dns.Observa
 	return f.Add(ctx, servers)
 }
 
+func (f *fakeService) Snapshot() dns.State {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.st.Clone()
+}
+
 func (f *fakeService) Generation() uint64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -712,4 +719,49 @@ func TestReplicator_peerNotFollower(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"peer is not a follower"}, l.at(slog.LevelError))
 	assert.Empty(t, l.at(slog.LevelWarn))
+}
+
+func TestStartup_sameGeneration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		own      dns.State
+		remotes  []dns.State
+		wantOpen bool
+	}{
+		{name: "matching", own: state(5, srv1), remotes: []dns.State{state(5, srv1)}, wantOpen: true},
+		{name: "local_conflict", own: state(5, srv1), remotes: []dns.State{state(5, "10.0.0.2")}},
+		{name: "peer_conflict", own: state(1, srv1), remotes: []dns.State{state(5, srv1), state(5, "10.0.0.2")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				svc := &fakeService{st: tt.own}
+
+				var peers []*fakePeer
+				for i, st := range tt.remotes {
+					peers = append(peers, follower(fmt.Sprintf("peer-%d", i), st))
+				}
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				done := make(chan error, 1)
+				go func() { done <- startup(svc, newLogs(), cluster.StartupConfig{}, peers...).Run(ctx) }()
+
+				synctest.Wait()
+
+				assert.Equal(t, tt.wantOpen, svc.isReleased())
+
+				if !tt.wantOpen {
+					assert.Equal(t, tt.own, svc.current())
+				}
+
+				cancel()
+				require.NoError(t, <-done)
+			})
+		})
+	}
 }
